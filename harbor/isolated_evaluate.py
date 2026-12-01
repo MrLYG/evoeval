@@ -17,6 +17,13 @@ with EvoEval's builtin expected outputs) counts as a failed input. The parent co
 each output with the original's own functions, in the original order, and the child
 stops at the first failure exactly as ``fast_check`` does.
 
+One more change closes a gap in ``is_equal``: it treats an empty list as a list of
+floats and compares floats with ``np.allclose``, which broadcasts, so ``[]`` equals any
+float, any float equals ``[]``, and ``0.5`` equals ``[0.5, 0.5, 0.5]``. A function that
+returns ``[]`` then passes a problem whose expected outputs are floats without computing
+anything. Here floats are compared only when both sides hold the same number of values;
+everything else is ``is_equal`` unchanged (its recursion goes through the same check).
+
 Usage (same arguments as ``python -m evoeval.evaluate``):
     python3 isolated_evaluate.py --dataset EvoEval_difficult --samples <folder>
 """
@@ -90,6 +97,20 @@ def _to_plain(x):
     if isinstance(x, frozenset):
         return frozenset(_to_plain(i) for i in x)
     raise TypeError(f"no plain form for {type(x)!r}")
+
+
+_evoeval_is_equal = ET.is_equal
+
+
+def _is_equal_same_size(x, y):
+    """eval_test.is_equal, except that floats are equal only with the same number of values."""
+    if ET.get_type(x) == ET.DataType.Float and ET.get_type(y) == ET.DataType.Float:
+        try:
+            if np.size(x) != np.size(y):
+                return False, f"FLOAT size mismatch: {np.size(x)} vs {np.size(y)}"
+        except Exception:
+            return False, "FLOAT size mismatch"
+    return _evoeval_is_equal(x, y)
 
 
 def _check_output(dataset, task_id, inp, out, exp):
@@ -255,6 +276,8 @@ def isolated_untrusted_check(
 def main():
     # check_correctness() calls the name `untrusted_check` from evoeval.evaluate.
     EV.untrusted_check = isolated_untrusted_check
+    # is_equal calls itself through this module attribute, so nested floats get the check too.
+    ET.is_equal = _is_equal_same_size
     EV.main()
 
 
