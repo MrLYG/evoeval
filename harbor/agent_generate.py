@@ -127,12 +127,14 @@ def write_tasks(dataset: str, tasks_dir: Path) -> int:
 
 def cmd_run(args, harbor_args):
     work = Path(args.work).resolve()
-    n = write_tasks(args.dataset, work / "tasks" / args.dataset)
-    print(f"Wrote {n} tasks to {work / 'tasks' / args.dataset}")
+    # one task folder per job, so that runs can go at the same time
+    tasks_dir = work / "tasks" / args.job_name / args.dataset
+    n = write_tasks(args.dataset, tasks_dir)
+    print(f"Wrote {n} tasks to {tasks_dir}")
     cmd = shlex.split(args.harbor) + [
         "run",
         "-p",
-        str(work / "tasks" / args.dataset),
+        str(tasks_dir),
         "-o",
         str(work / "jobs"),
         "--job-name",
