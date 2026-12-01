@@ -64,3 +64,16 @@ The Harbor side runs the same agent on the adapter's tasks:
 $HARBOR run -p datasets/evoeval-autoadapter-v2 -a codex -m openai/deepseek-v4.1-flash \
   --ak version=0.172.0 -e daytona -n 14
 ```
+
+## Results (2026-12-01)
+
+codex@0.172.0 with `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`), EvoEval_difficult, all 100
+problems, 3 runs per side. pass@1 (%):
+
+| Side | Runs | Mean ± sample SEM |
+|---|---|---|
+| Original (this folder) | 53.0, 56.0, 56.0 | 55.00 ± 1.00 |
+| Harbor adapter | 55.0, 54.0, 57.0 | 55.33 ± 0.88 |
+
+The run ranges overlap. Runs on this side used 14 (run 1) and 10 (runs 2 and 3) agents at a time
+(`-n`), and `score_in_image.py` with its defaults (4 CPUs, `--parallel 2`).
