@@ -16,6 +16,13 @@
     <big><a href="#-acknowledgement">🙏Acknowledgement</a></big>
 </p>
 
+> [!NOTE]
+> **Harbor parity branch (`harbor-parity-v2`).** This fork adds `harbor/`, which runs EvoEval_difficult
+> with a Harbor agent (codex) in place of the model call and scores the answers with EvoEval's own
+> `tool/sanitize.py` and `evoeval/evaluate.py` in EvoEval's Docker image. It is the original side of the
+> parity experiment for the Harbor adapter `evoeval-autoadapter-v2`. See [harbor/README.md](harbor/README.md).
+> The rest of the repository is unchanged.
+
 ## <img src="resources/butterfly_dark.png" width="23px" height="auto"> About 
 
 **EvoEval**<sup>1</sup> is a holistic benchmark suite created by _evolving_ **HumanEval** problems:
