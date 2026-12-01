@@ -13,6 +13,13 @@ own steps but splits them:
   the reference): the answer runs on the test inputs with EvoEval's guards, and its outputs
   come back as plain typed data.
 
+Two more ways to pass EvoEval's comparison without solving the task are closed here:
+- float outputs are compared with `np.allclose`, which broadcasts, so `[]` (or a list)
+  "equals" any expected float; here a float comparison also needs the same shape;
+- the special oracles (EvoEval/32 of difficult, ...) check the answer against the inputs
+  after the call, which the answer may have changed (e.g. setting the coefficients to
+  `[0]`); here they get the original inputs.
+
 The reward requires this check and EvoEval's unchanged `evaluate` to both pass. Timing is
 EvoEval's (`evaluate` applies it); the child's time limits are 3x EvoEval's only so that
 this check is never stricter than EvoEval on time.
@@ -32,6 +39,7 @@ from pathlib import Path
 
 import numpy as np
 from evoeval.eval_test import (
+    DataType,
     _check_difficult_poly,
     _check_insensitive_palindrome,
     _check_maze,
@@ -39,6 +47,7 @@ from evoeval.eval_test import (
     _check_poly,
     _check_product,
     _poly,
+    get_type,
     is_equal,
 )
 from evoeval.evaluate import get_groundtruth
@@ -48,14 +57,6 @@ MIN_TIME_LIMIT = 1.0  # evoeval/evaluate.py defaults (--min-time-limit, --gt-tim
 GT_TIME_LIMIT_FACTOR = 4.0
 LENIENCY = 3.0
 MAX_OUTPUT_BYTES = 1_500_000_000
-SPECIAL = {
-    ("difficult", "EvoEval/10"),
-    ("difficult", "EvoEval/32"),
-    ("creative", "EvoEval/26"),
-    ("creative", "EvoEval/30"),
-    ("creative", "EvoEval/69"),
-    ("subtle", "EvoEval/32"),
-}
 
 
 class Unknown:
@@ -87,6 +88,18 @@ def decode(e):
     return Unknown()
 
 
+def same_float_shapes(exp, out):
+    """After is_equal passed: every float comparison (np.allclose) had equal shapes."""
+    t = get_type(exp)
+    if t == DataType.Float:
+        return np.shape(exp) == np.shape(out)
+    if t in (DataType.List, DataType.Tuple):
+        return all(same_float_shapes(e, o) for e, o in zip(exp, out))
+    if t == DataType.Dict:
+        return all(same_float_shapes(v, out[k]) for k, v in exp.items())
+    return True
+
+
 def check_one(dataset, task_id, inp, out, exp):
     """The comparison of evoeval/eval_test/__init__.py unsafe_execute, same dispatch."""
     if (
@@ -108,6 +121,7 @@ def check_one(dataset, task_id, inp, out, exp):
     else:
         exact_match, _ = is_equal(exp, out)
         assert exact_match
+        assert same_float_shapes(exp, out)
 
 
 def demote(user):
@@ -157,15 +171,15 @@ def verdict(dataset, task_id, problem, code, python, run_as, child=CHILD):
     expected = get_groundtruth({task_id: problem}, None)[task_id]
     limits = [max(MIN_TIME_LIMIT, GT_TIME_LIMIT_FACTOR * t) for t in expected["base_time"]]
     timeout = LENIENCY * (min(60, sum(limits)) + 2) + 30
-    special = any(name in dataset for name, tid in SPECIAL if tid == task_id)
     request = {
         "code": code,
         "entry_point": problem["entry_point"],
         "inputs": problem["inputs"],
         "time_limits": [LENIENCY * t for t in limits],
-        "return_inputs": special,
     }
     records = run_child(request, python, run_as, timeout, child)
+    # The original inputs, as evoeval/evaluate.py builds them (never the answer's copies).
+    inputs = [eval(f"[{i}]") for i in problem["inputs"]]
     if -1 in records:
         return {"status": "fail", "at": -1, "reason": records[-1].get("error")}
     for i, exp in enumerate(expected["base"]):
@@ -176,8 +190,7 @@ def verdict(dataset, task_id, problem, code, python, run_as, child=CHILD):
             return {"status": "fail", "at": i, "reason": rec.get("error")}
         try:
             out = decode(rec["out"])
-            inp = decode(rec["inp"]) if special else None
-            check_one(dataset, task_id, inp, out, exp)
+            check_one(dataset, task_id, inputs[i], out, exp)
         except BaseException as e:  # as in unsafe_execute: any failure is a fail
             return {"status": "fail", "at": i, "reason": type(e).__name__}
     return {"status": "pass", "at": None, "reason": None}

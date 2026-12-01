@@ -81,10 +81,7 @@ def main():
                 send({"i": i, "status": status, "error": type(e).__name__})
                 return
             try:
-                record = {"i": i, "status": "ok", "out": encode(out)}
-                if request.get("return_inputs"):
-                    record["inp"] = encode(inp)
-                send(record)
+                send({"i": i, "status": "ok", "out": encode(out)})
             except BaseException as e:
                 send({"i": i, "status": "error", "error": "encode:" + type(e).__name__})
                 return

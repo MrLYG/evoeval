@@ -1,5 +1,9 @@
 # EvoEval with a command-line agent (Harbor parity, original side)
 
+Base: `evo-eval/evoeval` `main` at `d5ca310` (code identical to v0.1.0, `51187ea`). This
+branch adds the folder `harbor_parity/` and one `.gitignore` line (`harbor_parity/runs/`);
+no file of EvoEval is changed (`git diff --stat d5ca310 HEAD`).
+
 This branch adds one layer to EvoEval: a Harbor agent (Codex CLI) takes the place of the
 model call of `codegen/generate.py`. Everything else is EvoEval as released (v0.1.0,
 commit `51187ea`; `main` changes only the README after it):
@@ -12,15 +16,18 @@ commit `51187ea`; `main` changes only the README after it):
 | Clean the reply | `tool/sanitize.py --eof` | same, unchanged |
 | Score | `evoeval/evaluate.py` (pass@1 on the base tests) | same, unchanged, plus an isolated re-check (below); a sample is correct when both pass |
 
-`evaluate.py` runs a sample and compares its outputs in the same process, so a sample's
-code can replace the comparison or return an object that equals everything, and pass
-without solving the problem. Both parity sides therefore also run
+`evaluate.py` can be passed without solving a problem: it runs a sample and compares its
+outputs in the same process (sample code can replace `is_equal` or return a `str`/`int`
+subclass whose `__eq__` is always true); its float comparison `np.allclose` broadcasts
+(`[]` "equals" any float); and the special oracle of EvoEval/32 checks the answer against
+inputs that the sample may have changed. Both parity sides therefore also run
 `harbor_parity/check_isolated.py`: EvoEval's `get_groundtruth`, `is_equal` and special
-oracles (same dispatch as `unsafe_execute`) in a process that never runs sample code,
-with the sample executed by `run_isolated.py` in a fresh interpreter that returns its
-outputs as plain data. On honest samples the two agree (330 checked samples, including
-the released GPT-4, GPT-4-Turbo and Claude-3 outputs); `score.py` reports both and the
-combined pass@1.
+oracles (same dispatch as `unsafe_execute`) in a process that never runs sample code, with
+the original inputs and an equal-shape condition for float comparisons; the sample runs in
+`run_isolated.py`, a fresh interpreter that returns its outputs as plain data. A sample is
+correct when both pass. On honest samples the two agree (330 checked samples, including the
+released GPT-4, GPT-4-Turbo and Claude-3 outputs: 52, 50, 50 either way); `score.py` reports
+both and the combined pass@1. These changes do not touch EvoEval's files.
 
 It is the original side of the parity experiment of the Harbor adapter
 `evoeval-autoadapter` (EvoEval_difficult, 100 tasks). The Harbor side gives the same agent
