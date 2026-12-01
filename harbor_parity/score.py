@@ -21,7 +21,9 @@ def main():
     evaluate = json.loads(args.evaluate.read_text())["eval"]
     isolated = json.loads(args.isolated.read_text())
     tasks = {}
-    for task_id, entries in evaluate.items():
+    for task_id in isolated:
+        # A sample without an evaluate result counts as a failure, as in the Harbor tasks.
+        entries = evaluate.get(task_id) or [{"base_status": "fail (no evaluate result)"}]
         a = entries[0]["base_status"] == "pass"
         b = isolated[task_id]["status"] == "pass"
         tasks[task_id] = {"evoeval": entries[0]["base_status"],

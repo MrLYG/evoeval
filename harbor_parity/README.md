@@ -13,7 +13,7 @@ commit `51187ea`; `main` changes only the README after it):
 | Load the problems | `evoeval.data.get_evo_eval` | same |
 | Prompt | `codegen/model.py`, `OpenAIChatDecoder.generation_template` filled with `prompt.strip()` | same text (read from `model.py`), plus one sentence: ``Save the completed code in `/workspace/solution.py`.`` |
 | Answer | one chat-completion reply, written to `<Task>/0.py` | the agent works in a sandbox (no internet except the model) and its `/workspace/solution.py` is written to `<Task>/0.py`; no file = empty reply |
-| Clean the reply | `tool/sanitize.py --eof` | same, unchanged |
+| Clean the reply | `tool/sanitize.py --eof` | same, unchanged, run per sample (`sanitize_each.py`); a reply that is not UTF-8 text, or on which `sanitize.py` fails, counts as an empty reply (EvoEval's scripts would crash; the Harbor tasks do the same) |
 | Score | `evoeval/evaluate.py` (pass@1 on the base tests) | same, unchanged, plus an isolated re-check (below); a sample is correct when both pass |
 
 `evaluate.py` can be passed without solving a problem: it runs a sample and compares its
@@ -43,7 +43,9 @@ authors' image `evoeval/evoeval`.
   the scorer image, with the scorer image's third-party packages).
 - `harbor_parity/check_isolated.py`, `harbor_parity/run_isolated.py`: the isolated re-check
   (byte-identical to the files in the Harbor tasks' `tests/`).
-- `harbor_parity/score.py`: pass@1 of `evaluate.py`, of the re-check, and of both.
+- `harbor_parity/sanitize_each.py`: runs `tool/sanitize.py --eof` on each sample separately.
+- `harbor_parity/score.py`: pass@1 of `evaluate.py`, of the re-check, and of both (a sample
+  without an `evaluate.py` result counts as failed).
 - `harbor_parity/run_parity.sh`: one run, all steps. `SUBSET_DATA=<folder>` runs only the
   problems of `<folder>/EvoEval_difficult.jsonl` (used for the sanity check).
 

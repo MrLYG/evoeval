@@ -40,9 +40,9 @@ $HARBOR run -p "$TASKS" -a "$AGENT" -m "$MODEL" --ak version="$AGENT_VERSION" \
 "$PYTHON" "$REPO/harbor_parity/run_codex.py" collect --dataset $DATASET \
     --job "$OUT/$RUN/agent-job" --workdir "$SAMPLES"
 
-# 4-5. The original steps, unchanged.
+# 4-5. The original steps, unchanged (sanitize.py run per sample, see sanitize_each.py).
 cd "$REPO"
-"$PYTHON" tool/sanitize.py --folder "$SAMPLES" --dataset $DATASET --eof
+"$PYTHON" harbor_parity/sanitize_each.py --folder "$SAMPLES" --dataset $DATASET
 "$PYTHON" evoeval/evaluate.py --dataset $DATASET --samples "$SAMPLES-sanitized" \
     | tee "$OUT/$RUN/evaluate.log"
 

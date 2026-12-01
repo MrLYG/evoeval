@@ -35,6 +35,7 @@ import pwd
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -56,7 +57,9 @@ CHILD = Path(__file__).with_name("run_isolated.py")  # overridden by --child
 MIN_TIME_LIMIT = 1.0  # evoeval/evaluate.py defaults (--min-time-limit, --gt-time-limit-factor)
 GT_TIME_LIMIT_FACTOR = 4.0
 LENIENCY = 3.0
-MAX_OUTPUT_BYTES = 1_500_000_000
+# Largest output of a reference over all inputs: 91 MB (EvoEval/9). More than this ends the
+# child and fails the answer, so answer code cannot exhaust the verifier's memory.
+MAX_OUTPUT_BYTES = 256 * 1024 * 1024
 
 
 class Unknown:
@@ -136,6 +139,7 @@ def demote(user):
 
 
 def run_child(request, python, run_as, timeout, child=CHILD):
+    """Run the answer in the child; return its records, or None if it printed too much."""
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": "/tmp"}
     proc = subprocess.Popen(
         [python, "-I", str(child)],
@@ -147,18 +151,50 @@ def run_child(request, python, run_as, timeout, child=CHILD):
         preexec_fn=demote(run_as) if run_as else None,
         start_new_session=True,
     )
-    try:
-        out, _ = proc.communicate(json.dumps(request).encode(), timeout=timeout)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, 9)
-        out, _ = proc.communicate()
-    finally:
+
+    def kill():
         try:
             os.killpg(proc.pid, 9)
         except ProcessLookupError:
             pass
+
+    def write_request():
+        try:
+            proc.stdin.write(json.dumps(request).encode())
+            proc.stdin.close()
+        except OSError:
+            pass
+
+    out = bytearray()
+    too_much = threading.Event()
+
+    def read_output():
+        fd = proc.stdout.fileno()
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                return
+            if len(out) + len(chunk) > MAX_OUTPUT_BYTES:
+                too_much.set()
+                kill()
+                return
+            out.extend(chunk)
+
+    writer = threading.Thread(target=write_request, daemon=True)
+    reader = threading.Thread(target=read_output, daemon=True)
+    writer.start()
+    reader.start()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        pass
+    kill()
+    proc.wait()
+    reader.join(timeout=60)
+    if too_much.is_set():
+        return None
     records = {}
-    for line in out[:MAX_OUTPUT_BYTES].splitlines():
+    for line in bytes(out).splitlines():
         try:
             rec = json.loads(line)
             records.setdefault(int(rec["i"]), rec)
@@ -178,6 +214,8 @@ def verdict(dataset, task_id, problem, code, python, run_as, child=CHILD):
         "time_limits": [LENIENCY * t for t in limits],
     }
     records = run_child(request, python, run_as, timeout, child)
+    if records is None:
+        return {"status": "fail", "at": None, "reason": "output larger than the limit"}
     # The original inputs, as evoeval/evaluate.py builds them (never the answer's copies).
     inputs = [eval(f"[{i}]") for i in problem["inputs"]]
     if -1 in records:

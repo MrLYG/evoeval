@@ -140,7 +140,11 @@ def collect(args) -> None:
         if task_name in trials:
             raise SystemExit(f"Two trials for {task_name}: {trials[task_name]}, {trial_dir.name}")
         trials[task_name] = trial_dir.name
-        replies[task_name] = answer.read_text(encoding="utf-8") if answer.is_file() else ""
+        # As in the Harbor tasks: a missing file or one that is not UTF-8 text is an empty reply.
+        try:
+            replies[task_name] = answer.read_bytes().decode("utf-8") if answer.is_file() else ""
+        except UnicodeDecodeError:
+            replies[task_name] = ""
     missing = [t for t in problems if slug(t) not in replies]
     if missing:
         raise SystemExit(f"No trial for {len(missing)} problems, e.g. {missing[:5]}")
