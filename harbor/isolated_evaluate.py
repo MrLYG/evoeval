@@ -1,9 +1,9 @@
 """Run EvoEval's own ``evoeval.evaluate`` with the tested code isolated from the expected outputs.
 
 EvoEval's checker (``evoeval.eval_test.untrusted_check`` / ``unsafe_execute``) runs the
-tested function in a forked process that also holds the expected outputs, so a
-function can return them by reading its caller's frame
-(``sys._getframe(1).f_locals["expected"]``) and pass without solving the task.
+tested function in a forked process that also holds the expected outputs, so the tested
+code can reach the expected outputs in its own process memory and return them without
+solving the task.
 
 This script keeps ``evoeval.evaluate.evaluate()`` and every check of the original
 (the same inputs, ground truth, time limits, 4 GB guard, ``fast_check``, special
