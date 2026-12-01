@@ -41,8 +41,20 @@ ANSWER_PATH = "/workspace/solution.py"
 # The one sentence added to EvoEval's message: an agent hands its answer over as a file.
 ANSWER_LINE = f"Save the completed code to `{ANSWER_PATH}`."
 AGENT_TIMEOUT_SEC = 1800.0  # EvoEval itself has no agent; generous limit
-# Trial errors that are not the agent's answer (run them again with `harbor job resume`).
-AGENT_ERRORS_SCORED = {"AgentTimeoutError"}
+# Trial errors that end the agent but leave a valid result: the answer file (or its
+# absence) is scored, as Harbor does (harbor/models/trial/error_policy.py, the group with
+# should_grade=True and has_valid_reward=True). Other errors broke outside the agent: run
+# those trials again with `harbor job resume -f <ErrorType>`.
+AGENT_ERRORS_SCORED = {
+    "NonZeroAgentExitCodeError",
+    "AgentTimeoutError",
+    "ContextWindowExceededError",
+    "OutputTokenExceededError",
+    "ContextLengthExceededError",
+    "OutputLengthExceededError",
+    "AgentSafetyRefusalError",
+    "ContentPolicyViolationError",
+}
 
 
 def original_template() -> str:
