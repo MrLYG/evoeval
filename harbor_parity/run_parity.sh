@@ -14,10 +14,14 @@ shift $(( $# > 1 ? 2 : 1 ))
 HARBOR=${HARBOR:-uvx --python 3.12 --from harbor[daytona,adapter]==0.27.0 harbor}
 MODEL=${MODEL:-deepseek-v4.1-flash}
 CODEX_VERSION=${CODEX_VERSION:-0.172.0}
+# Codex runs its shell commands without the model key and endpoint variables (codex
+# shell_environment_policy), so the agent cannot use the key to call other models or tools
+# through the model endpoint, which stays reachable. Same setting on the Harbor side.
+CODEX_CONFIG=${CODEX_CONFIG:-'{"shell_environment_policy": {"inherit": "all", "ignore_default_excludes": false, "exclude": ["OPENAI_*", "*KEY*", "*TOKEN*", "*SECRET*"]}}'}
 OUT=harbor_parity/runs/$RUN
 
 [ -f harbor_parity/data/EvoEval_difficult.jsonl ] || python harbor_parity/prepare_data.py --out harbor_parity/data
 python harbor_parity/make_agent_tasks.py --data-dir harbor_parity/data --out "$OUT/tasks" ${TASK_IDS:+--task-ids $TASK_IDS}
-$HARBOR run -p "$OUT/tasks" -a codex -m "$MODEL" --ak version="$CODEX_VERSION" -e daytona \
+$HARBOR run -p "$OUT/tasks" -a codex -m "$MODEL" --ak version="$CODEX_VERSION" --ak "config=$CODEX_CONFIG" -e daytona \
   -n "$N" -y --disable-verification -o "$OUT" --job-name job "$@"
 python harbor_parity/collect_and_score.py --job-dir "$OUT/job" --data-dir harbor_parity/data --out "$OUT/score"

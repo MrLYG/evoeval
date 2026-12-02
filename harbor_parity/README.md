@@ -29,4 +29,4 @@ harbor_parity/run_parity.sh run1 25      # then run2, run3
 cat harbor_parity/runs/run1/score/result.json
 ```
 
-`run_parity.sh` uses Harbor 0.27.0 through `uvx`, codex 0.172.0 and the model `deepseek-v4.1-flash` (override with `HARBOR`, `CODEX_VERSION`, `MODEL`). `TASK_IDS="difficult-0 difficult-5"` runs a subset.
+`run_parity.sh` uses Harbor 0.27.0 through `uvx`, codex 0.172.0 and the model `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`; override with `HARBOR`, `CODEX_VERSION`, `MODEL`). It passes codex the config `CODEX_CONFIG`: codex's shell commands do not inherit the model key and endpoint variables, so the agent cannot use the key to call other models or tools through the model endpoint (which stays reachable while all other network access is blocked). The Harbor side uses the same setting. `TASK_IDS="difficult-0 difficult-5"` runs a subset.
