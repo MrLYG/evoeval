@@ -47,7 +47,7 @@ with create_tempdir():
                     if fast_check:
                         raise
                     continue
-                _records.append((out, inp))
+                _records.append((out,))
         _status = "done"
     except BaseException:
         _status = "failed"
@@ -113,7 +113,7 @@ def run_isolated(code, entry_point, inputs, time_limits, fast_check, timeout, ma
 
     Returns (status, records): status is "done", "failed" (the code or, with fast_check, an
     input raised), or None (killed after `timeout` seconds or no result). records[i] is None if
-    input i raised or its output could not be returned, else (output, inputs after the call).
+    input i raised or its output could not be returned, else (output,).
     """
     as_root = hasattr(os, "geteuid") and os.geteuid() == 0
     workdir = tempfile.mkdtemp(prefix="evoeval_answer_")
@@ -159,7 +159,7 @@ def run_isolated(code, entry_point, inputs, time_limits, fast_check, timeout, ma
     for item in payload:
         try:
             rec = _safe_loads(item) if isinstance(item, bytes) else None
-            if rec is not None and not (isinstance(rec, tuple) and len(rec) == 2):
+            if rec is not None and not (isinstance(rec, tuple) and len(rec) == 1):
                 rec = None
         except Exception:
             rec = None

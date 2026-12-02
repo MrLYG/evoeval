@@ -366,9 +366,12 @@ def untrusted_check(
     for i, rec in enumerate(records[: len(inputs)]):
         ok = False
         if rec is not None:
-            out, inp = rec
+            (out,) = rec
+            # Special oracles get this process's own copy of the input: the answer could
+            # change its input in place (the original's TODO in unsafe_execute) and so change
+            # what the check compares against.
             try:
-                _check_output(dataset, task_id, out, inp, expected[i])
+                _check_output(dataset, task_id, out, inputs[i], expected[i])
                 ok = True
             except BaseException:
                 ok = False
