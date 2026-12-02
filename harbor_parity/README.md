@@ -30,3 +30,14 @@ cat harbor_parity/runs/run1/score/result.json
 ```
 
 `run_parity.sh` uses Harbor 0.27.0 through `uvx`, codex 0.172.0 and the model `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`; override with `HARBOR`, `CODEX_VERSION`, `MODEL`). It runs the agent class `codex_sandboxed:CodexSandboxed` (see step 3) and passes codex the config `CODEX_CONFIG`, which keeps the model key and endpoint variables out of the agent's shell environment. The Harbor side uses the same class and config. The agent setup timeout is tripled on both sides (installing codex is slow when many sandboxes start at once). `TASK_IDS="difficult-0 difficult-5"` runs a subset.
+
+## Results (2026-12-02)
+
+All 99 tasks, 3 runs on each side, codex 0.172.0 with `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`), Harbor 0.27.0, Daytona.
+
+| Side | Runs (pass@1 %) | Mean ± sample SEM |
+|---|---|---|
+| Original (this branch, `run_parity.sh`) | 67.68, 68.69, 65.66 | 67.34 ± 0.89 |
+| Harbor (adapter `evoeval-autoadapter`) | 66.67, 67.68, 68.69 | 67.68 ± 0.58 |
+
+The run ranges overlap. Per-task results of every run are in the parity results upload (`results_collection/`), linked from the adapter's `parity_experiment.json`.
