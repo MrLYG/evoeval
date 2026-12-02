@@ -67,3 +67,9 @@ parity number) and leaves the samples, `eval_results.json`, `isolated.json` and
 `scores.json` under `harbor_parity/runs/run<i>/`. The parity runs used codex@0.172.0 with
 `openai/deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`) through an
 OpenAI-compatible gateway, Harbor 0.27.0 and Daytona sandboxes.
+
+## Results
+
+Parity runs of this branch (codex@0.172.0, `openai/deepseek-v4.1-flash`, all 100 problems):
+pass@1 56.0, 54.0, 53.0 (mean 54.33 ± 0.88 sample SEM); `evaluate.py` alone gives the same
+numbers. The Harbor side gave 55.0, 54.0, 57.0 (55.33 ± 0.88); the ranges overlap.
