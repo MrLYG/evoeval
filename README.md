@@ -16,6 +16,9 @@
     <big><a href="#-acknowledgement">🙏Acknowledgement</a></big>
 </p>
 
+> [!NOTE]
+> Branch `harbor-parity-v2`: original side of the parity experiment of the Harbor adapter `evoeval-autoadapter` (EvoEval_difficult). See [harbor_parity/README.md](harbor_parity/README.md) for what changed and how to reproduce the runs.
+
 ## <img src="resources/butterfly_dark.png" width="23px" height="auto"> About 
 
 **EvoEval**<sup>1</sup> is a holistic benchmark suite created by _evolving_ **HumanEval** problems:

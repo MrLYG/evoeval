@@ -162,3 +162,5 @@ cython_debug/
 
 
 evoeval/_version.py
+harbor_parity/data/
+harbor_parity/runs/

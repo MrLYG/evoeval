@@ -1,0 +1,9 @@
+# Python 3.9; the versions of the original's evaluation image evoeval/evoeval (2024-03-27).
+evalplus==0.2.0
+numpy==1.26.4
+wget==3.2
+appdirs==1.4.4
+tempdir==0.7.1
+multipledispatch==1.0.0
+tqdm==4.70.1
+termcolor==3.1.0

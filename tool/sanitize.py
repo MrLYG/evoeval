@@ -74,6 +74,25 @@ def to_four_space_indents(old_code):
     return new_code
 
 
+def sanitize_whole_file(prompt, entry_point, answer):
+    """Converted form of sanitize_folder for an answer that is a whole file (Harbor parity).
+
+    sanitize_folder cuts the entry function out of a chat reply and puts the prompt's own prefix
+    (the text before `def <entry_point>(`: imports and given helper functions) in front of it.
+    For a file that an agent wrote, cutting would drop the answer's own imports and helper
+    functions, so the whole file is kept; the prompt prefix is still put in front.
+    `from __future__` lines of the answer move to the top, where Python requires them.
+    The Harbor adapter's verifier runs the same function.
+    """
+    def_left = "def " + entry_point + "("
+    prefix = prompt.split(def_left)[0]
+    lines = answer.splitlines()
+    future = [ln for ln in lines if ln.startswith("from __future__ import")]
+    body = [ln for ln in lines if not ln.startswith("from __future__ import")]
+    head = "\n".join(future) + "\n" if future else ""
+    return head + prefix + "\n".join(body) + "\n"
+
+
 def sanitize_folder(args, folder):
     # task_id -> entry_point
     entry_point = {}
@@ -102,6 +121,18 @@ def sanitize_folder(args, folder):
         task_id = pyf.split("/")[-2].replace("_", "/")
         ntotal += 1
         old_code = open(pyf).read()
+
+        if args.whole_file:
+            new_code = sanitize_whole_file(
+                prompts[task_id], entry_point[task_id], old_code
+            )
+            new_pyf = pyf.replace(str(old_folder), str(new_folder))
+            if new_code.strip() != old_code.strip():
+                nsan += 1
+            pathlib.Path(new_pyf).parent.mkdir(parents=True, exist_ok=True)
+            with open(new_pyf, "w") as f:
+                f.write(new_code)
+            continue
 
         def_left = "def " + entry_point[task_id] + "("
 
@@ -163,6 +194,12 @@ def main():
     parser.add_argument("--dataset", type=str, required=True)
     parser.add_argument("--eof", action="store_true")
     parser.add_argument("--inplace", action="store_true")
+    parser.add_argument(
+        "--whole-file",
+        action="store_true",
+        help="Answers are whole files written by an agent (Harbor parity): keep the whole "
+        "file and put the prompt prefix in front, instead of cutting out the entry function.",
+    )
     parser.add_argument(
         "--root_folder",
         action="store_true",

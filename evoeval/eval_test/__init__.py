@@ -199,6 +199,40 @@ def is_equal(x, y) -> tuple[bool, str]:
             return False, "Unsupported type: {} <-- {}".format(x_type, type(x))
 
 
+def _check_output(dataset: str, task_id: str, out, inp, exp) -> None:
+    """The comparison of unsafe_execute for one input: raises if the output is wrong.
+
+    Same branches and order as in unsafe_execute (special oracles, then is_equal).
+    Used by the hardened untrusted_check, which compares outside the answer's process.
+    """
+    if (
+        dataset == "humaneval" or "verbose" in dataset or "concise" in dataset
+    ) and task_id == "HumanEval/32":
+        assert abs(_poly(*out, inp)) <= 1e-6
+
+    # =================== Difficult ================== #
+    elif "difficult" in dataset and task_id == "EvoEval/10":
+        _check_insensitive_palindrome(out, *inp, exp)
+    elif "difficult" in dataset and task_id == "EvoEval/32":
+        _check_difficult_poly(*inp, out, exp)
+
+    # =================== Creative =================== #
+    elif "creative" in dataset and task_id == "EvoEval/26":
+        _check_maze(*inp, out, exp)
+    elif "creative" in dataset and task_id == "EvoEval/30":
+        _check_path(*inp, out, exp)
+    elif "creative" in dataset and task_id == "EvoEval/69":
+        _check_product(*inp, out, exp)
+
+    # =================== Subtle ===================== #
+    elif "subtle" in dataset and task_id == "EvoEval/32":
+        _check_poly(*inp, out)
+
+    else:
+        exact_match, _ = is_equal(exp, out)
+        assert exact_match
+
+
 def unsafe_execute(
     dataset: str,
     entry_point: str,
@@ -311,42 +345,44 @@ def untrusted_check(
     if not fast_check:
         timeout += 1  # extra time for data collection
 
-    # shared memory objects
-    progress = Value("i", 0)
-    stat = Value("i", _UNKNOWN)
-    details = Array("b", [False for _ in range(len(inputs))])
-    p = multiprocessing.Process(
-        target=unsafe_execute,
-        args=(
-            dataset,
-            entry_point,
-            task_id,
-            code,
-            inputs,
-            expected,
-            time_limits,
-            atol,
-            fast_check,
-            # return values
-            stat,
-            details,
-            progress,
-        ),
+    # Harbor parity hardening: the original ran unsafe_execute in a forked child that held
+    # `expected` and the shared result flags, which the answer could read or set. The answer
+    # now runs in a fresh process (evoeval/eval_test/_isolated.py) that gets only the code,
+    # the inputs and the time limits; the comparison below is the one of unsafe_execute.
+    from evoeval.eval_test._isolated import run_isolated
+
+    status, records = run_isolated(
+        code,
+        entry_point,
+        inputs,
+        time_limits,
+        fast_check,
+        timeout=timeout + 1,
+        max_mem=4 * 1024 * 1024 * 1024,
     )
-    p.start()
-    p.join(timeout=timeout + 1)
-    if p.is_alive():
-        p.terminate()
-        time.sleep(0.1)
-    if p.is_alive():
-        p.kill()
-        time.sleep(0.1)
 
-    stat = _mapping[stat.value]
-    details = details[: progress.value]
+    details = []
+    failed = status != "done"
+    for i, rec in enumerate(records[: len(inputs)]):
+        ok = False
+        if rec is not None:
+            out, inp = rec
+            try:
+                _check_output(dataset, task_id, out, inp, expected[i])
+                ok = True
+            except BaseException:
+                ok = False
+        details.append(ok)
+        if not ok and fast_check:
+            failed = True
+            break
 
-    if not stat:
+    if status is None:
         stat = TIMEOUT
+    elif failed:
+        stat = FAIL
+    else:
+        stat = PASS
 
     if stat == PASS:
         if len(details) != len(inputs) or not all(details):
