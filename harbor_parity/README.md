@@ -11,7 +11,7 @@ template (`codegen/model.py`, `OpenAIChatDecoder`), and the evaluator
 
 | Step | Original | This runner |
 |---|---|---|
-| Solver | one chat-model call per item (`OpenAIChatDecoder`, system message "You are a helpful assistant.") | `codex@0.172.0` with the same model in a sandbox (Python 3.9 image, no internet except the model endpoint), agent timeout 1800 s |
+| Solver | one chat-model call per item (`OpenAIChatDecoder`, system message "You are a helpful assistant.") | `codex@0.172.0` with the same model in a sandbox (plain `python:3.9-slim-bookworm` image, nothing else installed; no internet except the model endpoint), agent timeout 1800 s |
 | Prompt | `"Please complete the following code snippet.\n```\n{prompt}\n```"` with `prompt.strip()` | the same text (read from `codegen/model.py`) + one line: ``Write your completed code to `/workspace/solution.py`.`` |
 | Answer | the reply text | the file `/workspace/solution.py` (empty sample if the agent wrote none) |
 | Reply step | `tool/sanitize.py`: cut the target function out of the reply, put the prompt's text before `def <entry_point>(` in front | the prompt's text before `def <entry_point>(` is put in front of the whole file (after leading `from __future__` imports); nothing is cut (`run.py sanitize`) |
@@ -20,6 +20,11 @@ template (`codegen/model.py`, `OpenAIChatDecoder`), and the evaluator
 Data: release v0.1.0 of `EvoEval_difficult`, with the fixes from issue #2 that the authors
 confirm: EvoEval/23 counts all whitespace characters (1 of 65 tests changes); EvoEval/32 and
 EvoEval/73 (wrong references) are left out → 98 items. The Harbor adapter uses the same data.
+
+## Changes against the original
+
+`git diff d5ca310..harbor-parity-v2` lists them: the new folder `harbor_parity/` and a note in
+`README.md`. No file of the original is changed.
 
 ## Reproduce one run
 
@@ -36,14 +41,3 @@ the answers in the layout of `codegen/generate.py`, applies the converted saniti
 scores with `evoeval/evaluate.py`. The last line prints pass@1 over the 98 items.
 Repeat with run names `run2`, `run3` for the three runs of the parity experiment.
 
-## Results (parity runs at commit `584f164`, 2026-12-04)
-
-`codex@0.172.0` + `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`), 98 tasks, 3 runs, Harbor 0.28.0 on Daytona.
-
-| Side | Runs (pass@1, %) | Mean ± sample SEM |
-|---|---|---|
-| Original (this fork) | 67.35, 70.41, 67.35 | 68.37 ± 1.02 |
-| Harbor adapter `evoeval-autoadapter` | 69.39, 69.39, 67.35 | 68.71 ± 0.68 |
-
-The run ranges overlap. The Harbor side of the experiment runs the generated tasks of the
-adapter (`harbor run -p datasets/evoeval-autoadapter -a codex -m deepseek-v4.1-flash --ak version=0.172.0`).
