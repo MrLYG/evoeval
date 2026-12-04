@@ -35,3 +35,15 @@ Daytona with verification disabled (the answer file is downloaded as an artifact
 the answers in the layout of `codegen/generate.py`, applies the converted sanitize step and
 scores with `evoeval/evaluate.py`. The last line prints pass@1 over the 98 items.
 Repeat with run names `run2`, `run3` for the three runs of the parity experiment.
+
+## Results (parity runs at commit `584f164`, 2026-12-04)
+
+`codex@0.172.0` + `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`), 98 tasks, 3 runs, Harbor 0.28.0 on Daytona.
+
+| Side | Runs (pass@1, %) | Mean ± sample SEM |
+|---|---|---|
+| Original (this fork) | 67.35, 70.41, 67.35 | 68.37 ± 1.02 |
+| Harbor adapter `evoeval-autoadapter` | 69.39, 69.39, 67.35 | 68.71 ± 0.68 |
+
+The run ranges overlap. The Harbor side of the experiment runs the generated tasks of the
+adapter (`harbor run -p datasets/evoeval-autoadapter -a codex -m deepseek-v4.1-flash --ak version=0.172.0`).

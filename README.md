@@ -16,6 +16,14 @@
     <big><a href="#-acknowledgement">🙏Acknowledgement</a></big>
 </p>
 
+> [!Note]
+>
+> **Harbor parity (branch `harbor-parity-v2`).** This branch adds `harbor_parity/`, a runner that
+> puts a command-line agent (run through [Harbor](https://github.com/harbor-framework/harbor)) in
+> place of the model call of `codegen/generate.py` and scores its answers with the unchanged
+> `evoeval/evaluate.py`. See [`harbor_parity/README.md`](harbor_parity/README.md) for what differs,
+> the reproduction steps and the results.
+
 ## <img src="resources/butterfly_dark.png" width="23px" height="auto"> About 
 
 **EvoEval**<sup>1</sup> is a holistic benchmark suite created by _evolving_ **HumanEval** problems:
