@@ -1,0 +1,20 @@
+version = "1.0"
+# The agent's answer file is downloaded after the agent finishes.
+artifacts = ["/workspace/solution.py"]
+
+[task]
+name = "{task_name}"
+
+[agent]
+timeout_sec = 1800.0
+# The original solver (a model call) has no internet; the model endpoint stays reachable.
+network_mode = "no-network"
+
+[verifier]
+timeout_sec = 600.0
+
+[environment]
+build_timeout_sec = 900.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
