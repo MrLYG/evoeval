@@ -30,7 +30,6 @@ from harbor_parity.common import (  # noqa: E402
     DATASET,
     REPO_ROOT,
     file_sanitize,
-    load_problems,
     render_instruction,
     write_dataset_override,
 )
@@ -42,12 +41,19 @@ def task_dir_name(task_id: str) -> str:
     return f"difficult-{task_id.split('/')[1]}"
 
 
+def read_data(data_dir) -> dict:
+    path = Path(data_dir) / f"{DATASET}.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return {r["task_id"]: r for r in rows}
+
+
 def cmd_prepare(args) -> None:
     out = Path(args.out)
     if os.environ.get("EVOEVAL_OVERRIDE_PATH"):
         sys.exit("Unset EVOEVAL_OVERRIDE_PATH for prepare (it reads the release data).")
-    data_path = write_dataset_override(out / "data")
-    problems = load_problems()
+    ids = None if not args.ids else {f"EvoEval/{i}" for i in args.ids}
+    data_path = write_dataset_override(out / "data", ids)
+    problems = read_data(out / "data")
     tasks = out / "tasks"
     if tasks.exists():
         shutil.rmtree(tasks)
@@ -67,7 +73,7 @@ def cmd_collect(args) -> None:
     samples = Path(args.samples)
     if samples.exists():
         shutil.rmtree(samples)
-    problems = load_problems()
+    problems = read_data(args.data)
     by_task = {}
     for trial in sorted(job.iterdir()):
         cfg = trial / "config.json"
@@ -109,7 +115,7 @@ def cmd_sanitize(args) -> None:
     new_folder = folder.parent / (folder.name + "-sanitized")
     if new_folder.exists():
         shutil.rmtree(new_folder)
-    problems = load_problems()
+    problems = read_data(args.data)
     n = 0
     for pyf in sorted(folder.rglob("*.py")):
         task_id = pyf.parent.name.replace("_", "/")
@@ -140,8 +146,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("prepare"); p.add_argument("--out", required=True)
+    p.add_argument("--ids", nargs="*", help="item numbers (default: all 98)")
     p = sub.add_parser("collect"); p.add_argument("--job", required=True); p.add_argument("--samples", required=True)
-    p = sub.add_parser("sanitize"); p.add_argument("--folder", required=True)
+    p.add_argument("--data", required=True)
+    p = sub.add_parser("sanitize"); p.add_argument("--folder", required=True); p.add_argument("--data", required=True)
     p = sub.add_parser("evaluate"); p.add_argument("--data", required=True); p.add_argument("--samples", required=True)
     p.add_argument("--i-just-wanna-run", action="store_true")
     args = ap.parse_args()

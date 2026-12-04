@@ -80,13 +80,14 @@ def load_problems() -> Dict[str, dict]:
     return out
 
 
-def write_dataset_override(out_dir: Path) -> Path:
+def write_dataset_override(out_dir: Path, ids=None) -> Path:
     """Write the patched dataset where ``EVOEVAL_OVERRIDE_PATH`` points."""
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{DATASET}.jsonl"
     with open(path, "w") as f:
-        for problem in load_problems().values():
-            f.write(json.dumps(problem) + "\n")
+        for task_id, problem in load_problems().items():
+            if ids is None or task_id in ids:
+                f.write(json.dumps(problem) + "\n")
     return path
 
 
