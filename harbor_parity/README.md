@@ -41,3 +41,17 @@ the answers in the layout of `codegen/generate.py`, applies the converted saniti
 scores with `evoeval/evaluate.py`. The last line prints pass@1 over the 98 items.
 Repeat with run names `run2`, `run3` for the three runs of the parity experiment.
 
+
+## Results (parity runs at commit `dcffced`, 2026-12-04)
+
+`codex@0.172.0` + `deepseek-v4.1-flash` (served as `deepseek-v4-1-flash-261017`), 98 tasks, 3 runs per side,
+Harbor 0.28.0 on Daytona.
+
+| Side | Runs (pass@1, %) | Mean ± sample SEM |
+|---|---|---|
+| Original (this fork) | 67.35, 69.39, 66.33 | 67.69 ± 0.90 |
+| Harbor adapter `evoeval-autoadapter` | 67.35, 68.37, 66.33 | 67.35 ± 0.59 |
+
+The run ranges overlap. The Harbor side runs the generated tasks of the adapter:
+`uvx --python 3.12 --from "harbor[daytona,adapter]==0.28.0" harbor run -p datasets/evoeval-autoadapter -a codex -m deepseek-v4.1-flash --ak version=0.172.0 -e daytona`.
+To reproduce exactly, check out `dcffced` before running `harbor_parity/run_parity.sh`.
