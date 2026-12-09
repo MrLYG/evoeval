@@ -9,9 +9,9 @@ runs the evaluation (and from the cached benchmark data).
 The launch follows the built-in mini-swe-agent of Harbor 0.28.0, so that both parity sides
 start the agent in the same way:
 
-- sandbox: ``codegen/harbor_agent.Dockerfile`` (python:3.9.17-slim-bookworm, WORKDIR
-  /workspace, the evaluation packages of the original's image in /opt/evoeval, which is
-  the same image as the Harbor task's), 1 CPU, 2 GB memory, 5 GB disk;
+- sandbox: ``codegen/harbor_agent.Dockerfile`` (python:3.9.17-slim-bookworm, empty
+  /workspace; the same file as the Harbor task's environment/Dockerfile), 1 CPU, 2 GB
+  memory, 5 GB disk;
 - install: the same system packages (curl, bash, build tools, git through apt-get when
   missing), then uv, Python 3.12 and ``mini-swe-agent==2.4.6`` as a uv tool;
 - command: ``mini-swe-agent --yolo --model=<model> --task=<instruction> ... -c mini
