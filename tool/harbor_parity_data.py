@@ -15,7 +15,7 @@ authors confirmed three of them (2025-06-06):
 
 Usage (with EVOEVAL_OVERRIDE_PATH unset, so that the pinned release is read):
 
-    python tool/harbor_parity_data.py <out_dir>
+    python tool/harbor_parity_data.py <out_dir> [<task_id> ...]   # task ids: only these items
     export EVOEVAL_OVERRIDE_PATH=<out_dir>   # for generate.py, sanitize.py and evaluate.py
 """
 
@@ -47,6 +47,11 @@ def main():
     out_dir = sys.argv[1]
     os.makedirs(out_dir, exist_ok=True)
     problems = patched_problems()
+    only = sys.argv[2:]
+    if only:  # a subset, for example the parity sanity check
+        missing = [t for t in only if t not in problems]
+        assert not missing, missing
+        problems = {t: p for t, p in problems.items() if t in only}
     with open(os.path.join(out_dir, f"{DATASET}.jsonl"), "w") as f:
         for problem in problems.values():
             f.write(json.dumps(problem) + "\n")

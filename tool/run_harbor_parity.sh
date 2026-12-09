@@ -9,6 +9,7 @@
 #   DAYTONA_API_KEY, OPENAI_API_KEY (the agent's model key), OPENAI_BASE_URL (the model endpoint)
 #   HARBOR_PARITY_AGENT_MODEL (default openai/deepseek-v4.1-flash)
 #   HARBOR_PARITY_LABELS (optional JSON object of Daytona sandbox labels)
+#   HARBOR_PARITY_TASK_IDS (optional, space-separated, e.g. "EvoEval/0 EvoEval/5": only these items)
 #
 # Steps: the data with the Harbor adapter's fix and exclusions (tool/harbor_parity_data.py);
 # the original runner (codegen/generate.py, greedy, one sample) with the mini-swe-agent backend,
@@ -26,7 +27,8 @@ mkdir -p "$RUN_DIR"
 cd "$REPO"
 
 if [ ! -f "$RUN_DIR/data/EvoEval_difficult.jsonl" ]; then
-  env -u EVOEVAL_OVERRIDE_PATH "$EVAL_PYTHON" tool/harbor_parity_data.py "$RUN_DIR/data"
+  # shellcheck disable=SC2086
+  env -u EVOEVAL_OVERRIDE_PATH "$EVAL_PYTHON" tool/harbor_parity_data.py "$RUN_DIR/data" ${HARBOR_PARITY_TASK_IDS:-}
 fi
 export EVOEVAL_OVERRIDE_PATH="$RUN_DIR/data"
 
