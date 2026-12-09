@@ -268,6 +268,13 @@ What the branch adds:
 - `tool/harbor_parity_data.py`: EvoEval_difficult with the fix of `EvoEval/23` and without `EvoEval/32` and `EvoEval/73`, whose references the authors confirmed as wrong in issue #2 (98 items).
 - `tool/run_harbor_parity.sh`, `requirements-harbor-parity-{gen,eval}.txt`: one parity run and its two environments.
 
+Sandbox image of the agent (`codegen/harbor_agent.Dockerfile`, the same file as the Harbor task's `environment/Dockerfile`):
+
+```dockerfile
+FROM python:3.9.17-slim-bookworm@sha256:42a5da33675ec5a692e8cdbb09ffa4e39588c10dd9a96235e543c498484ee18e
+WORKDIR /workspace
+```
+
 Files of upstream EvoEval that the branch changes: `codegen/model.py` (the new decoder; optional local-model imports), `tool/sanitize.py` (the new `--agent-files` mode; `sanitize_folder` is unchanged) and this README. The evaluator (`evoeval/`) is unchanged.
 
 Agent settings, the same on both parity sides: mini-swe-agent 2.4.6 with its built-in `mini` config, `--cost-limit 0`, LiteLLM timeout 3600 s, no temperature or token limit set (the agent's defaults); 900 s per item. `--greedy --temperature 0` of `generate.py` apply to model decoders and are not passed to the agent. Model: requested as `deepseek-v4.1-flash` (LiteLLM `openai/deepseek-v4.1-flash`); the gateway served `deepseek-v4-1-flash-261017`.
