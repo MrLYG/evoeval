@@ -282,7 +282,7 @@ Agent settings, the same on both parity sides: mini-swe-agent 2.4.6 with its bui
 Reproduce one original-side run:
 
 ```bash
-git clone -b harbor-parity-v2 https://github.com/MrLYG/evoeval.git && cd evoeval
+git clone -b harbor-parity-v2 https://github.com/MrLYG/evoeval.git && cd evoeval && git checkout 9fc7852
 uv venv --python 3.12 .venv-gen && VIRTUAL_ENV=.venv-gen uv pip install -r requirements-harbor-parity-gen.txt
 uv venv --python 3.9 .venv-eval && VIRTUAL_ENV=.venv-eval uv pip install -r requirements-harbor-parity-eval.txt
 export GEN_PYTHON=$PWD/.venv-gen/bin/python EVAL_PYTHON=$PWD/.venv-eval/bin/python
@@ -291,11 +291,20 @@ export HARBOR_PARITY_AGENT_MODEL=openai/deepseek-v4.1-flash
 tool/run_harbor_parity.sh runs/run1 30      # 30 sandboxes at a time
 ```
 
-The last line of `runs/run1/evaluate.log` is the pass@1 of the run. The Harbor side runs the same agent on the adapter's tasks:
+The last line of `runs/run1/evaluate.log` is the pass@1 of the run. The Harbor side (Harbor 0.28.0) runs the same agent on the adapter's tasks:
 
 ```bash
 harbor run -p datasets/evoeval-autoadapter -a mini-swe-agent -m openai/deepseek-v4.1-flash --ak version=2.4.6 --ak max_tokens=32768 -e daytona
 ```
+
+Results of the parity runs (code of commit `9fc7852`; all 98 items, 5 runs per side, pass@1 in %):
+
+| Side | Runs | Mean ± SEM |
+|---|---|---|
+| Original (this branch) | 67.35, 66.33, 66.33, 63.27, 65.31 | 65.72 ± 0.69 |
+| Harbor (`evoeval-autoadapter`) | 67.35, 65.31, 67.35, 66.33, 65.31 | 66.33 ± 0.46 |
+
+The ranges overlap. Records of every run (answer files, agent logs, `eval_results.json`, Harbor jobs): [kendx/parity-experiments#8](https://huggingface.co/datasets/kendx/parity-experiments/discussions/8), folder `adapters/evoeval-autoadapter/`. Adapter: [harbor-index/adapter-automation#36](https://github.com/harbor-index/adapter-automation/pull/36). All changes of this branch against EvoEval: [`d5ca310...harbor-parity-v2`](https://github.com/MrLYG/evoeval/compare/d5ca310...harbor-parity-v2).
 
 ## 📝 Citation
 
