@@ -15,7 +15,8 @@ start the agent in the same way:
 - install: the same system packages (curl, bash, build tools, git through apt-get when
   missing), then uv, Python 3.12 and ``mini-swe-agent==2.4.6`` as a uv tool;
 - command: ``mini-swe-agent --yolo --model=<model> --task=<instruction> ... -c mini
-  -c model.model_kwargs.timeout=3600 ... --exit-immediately`` with the same environment
+  -c model.model_kwargs.timeout=3600 ... -c model.model_kwargs.max_tokens=32768 ...
+  --exit-immediately`` with the same environment
   variables (OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_API_BASE, MSWEA_CONFIGURED,
   MSWEA_COST_TRACKING);
 - network: open while the agent installs; while the agent works, only the model gateway;
@@ -49,6 +50,9 @@ MSWEA_VERSION = "2.4.6"
 MSWEA_PYTHON = "3.12"
 AGENT_TIMEOUT_SEC = 900
 LITELLM_TIMEOUT_SEC = 3600
+# The gateway's default output limit (8,192 tokens) cut some replies of the parity model, so
+# both parity sides set max_tokens (Harbor: --ak max_tokens=32768).
+MAX_TOKENS = 32768
 ANSWER_PATH = "/workspace/solution.py"
 AGENT_LOG_DIR = "/logs/agent"
 INFRA_ATTEMPTS = 3
@@ -134,6 +138,7 @@ def _agent_command(instruction, model, session_name, base_url):
         "-c mini "
         f"-c model.model_kwargs.timeout={LITELLM_TIMEOUT_SEC} "
         f"-c {shlex.quote('model.model_kwargs.extra_headers.X-Session-ID=' + session_name)} "
+        f"-c model.model_kwargs.max_tokens={MAX_TOKENS} "
         f"-c {shlex.quote('model.model_kwargs.api_base=' + base_url)} "
     )
     return (

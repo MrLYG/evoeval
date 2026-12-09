@@ -277,7 +277,7 @@ WORKDIR /workspace
 
 Files of upstream EvoEval that the branch changes: `codegen/model.py` (the new decoder; optional local-model imports), `tool/sanitize.py` (the new `--agent-files` mode; `sanitize_folder` is unchanged) and this README. The evaluator (`evoeval/`) is unchanged.
 
-Agent settings, the same on both parity sides: mini-swe-agent 2.4.6 with its built-in `mini` config, `--cost-limit 0`, LiteLLM timeout 3600 s, no temperature or token limit set (the agent's defaults); 900 s per item. `--greedy --temperature 0` of `generate.py` apply to model decoders and are not passed to the agent. Model: requested as `deepseek-v4.1-flash` (LiteLLM `openai/deepseek-v4.1-flash`); the gateway served `deepseek-v4-1-flash-261017`.
+Agent settings, the same on both parity sides: mini-swe-agent 2.4.6 with its built-in `mini` config, `--cost-limit 0`, LiteLLM timeout 3600 s, `max_tokens` 32768 (the gateway's default output limit of 8,192 tokens cut some replies of the model), no temperature set (the agent's default); 900 s per item. `--greedy --temperature 0` of `generate.py` apply to model decoders and are not passed to the agent. Model: requested as `deepseek-v4.1-flash` (LiteLLM `openai/deepseek-v4.1-flash`); the gateway served `deepseek-v4-1-flash-261017`.
 
 Reproduce one original-side run:
 
@@ -294,7 +294,7 @@ tool/run_harbor_parity.sh runs/run1 30      # 30 sandboxes at a time
 The last line of `runs/run1/evaluate.log` is the pass@1 of the run. The Harbor side runs the same agent on the adapter's tasks:
 
 ```bash
-harbor run -p datasets/evoeval-autoadapter -a mini-swe-agent -m openai/deepseek-v4.1-flash --ak version=2.4.6 -e daytona
+harbor run -p datasets/evoeval-autoadapter -a mini-swe-agent -m openai/deepseek-v4.1-flash --ak version=2.4.6 --ak max_tokens=32768 -e daytona
 ```
 
 ## 📝 Citation
