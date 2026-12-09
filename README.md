@@ -1,3 +1,8 @@
+> [!NOTE]
+> **Branch `harbor-parity-v2`** is the original side of the parity experiment of the
+> Harbor adapter `evoeval-autoadapter` (EvoEval_difficult). See
+> [Harbor parity](#harbor-parity) at the end of this file.
+
 # <img src="resources/butterfly_dark.png" width="32px" height="auto"> EvoEval: Evolving Coding Benchmarks via LLM
 
 <p align="center">
@@ -276,5 +281,57 @@ LLM generation for each of our 7 benchmarks + the original HumanEval problems. N
 * [HumanEval](https://github.com/openai/human-eval)
 * We especially thank [EvalPlus](https://github.com/evalplus/evalplus)
 
+## Harbor parity
 
+This branch runs EvoEval_difficult with the Claude Code agent as the solver, the
+same agent that the Harbor adapter `evoeval-autoadapter` is checked with. Everything
+else is the original code at `d5ca310`:
+
+- `codegen/model.py`: `HarborClaudeCodeDecoder`, one more decoder (`--model
+  claude-code--<model>`). It gives Claude Code the text that the API chat models get
+  (`Please complete the following code snippet.` + the prompt in a code block) and one
+  line: ``Save the completed code in the file `solution.py` in the current directory.``
+  Claude Code runs in a new empty folder, with the command line and environment of
+  Harbor's claude-code agent (harbor 0.28.0):
+  `claude --verbose --output-format=stream-json --disallowedTools WebSearch,WebFetch
+  --permission-mode=bypassPermissions --print`, instruction on stdin, timeout 900 s.
+  The content of `solution.py` is the answer. torch, transformers and vLLM are
+  optional imports.
+- `tool/sanitize.py --whole-file`: the answer is a whole Python file, so the steps that
+  cut a function out of a chat reply are left out (they would drop the agent's own
+  imports and helper functions). The prompt's preamble still goes in front.
+- `evoeval/eval_test/__init__.py`, `evoeval/evaluate.py`: the HumanEval/32 oracle of
+  Verbose and Concise called `_poly(*out, inp)`, which raises for every answer; it now
+  checks `abs(_poly(*inp, out)) <= atol` with the item's `atol`, as EvalPlus does.
+  (Not used by EvoEval_difficult.)
+- `evoeval/data.py`: Difficult EvoEval/32 and EvoEval/73 are excluded (wrong
+  references, issue #2); the reference of Difficult EvoEval/23 ignores all whitespace
+  (issue #2).
+- `tool/harbor_parity.py`: runs `codegen/generate.py` (one process per item,
+  `--id-range n n+1`), `tool/sanitize.py --whole-file` and `python -m evoeval.evaluate`
+  (with a new cache folder), and writes `summary.json` (pass@1 and the status of each item).
+
+Setup (Python 3.9.17, the version of the original's evaluation image):
+
+```bash
+uv venv --python 3.9.17 .venv-parity
+uv pip install --python .venv-parity/bin/python -r tool/harbor_parity_requirements.txt
+# Claude Code 2.1.340 with its own installer
+curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh | bash -s -- 2.1.340
+```
+
+Run (the gateway serves the model through the Anthropic messages API at its root):
+
+```bash
+export OPENAI_API_KEY=...            # key of the model gateway
+export OPENAI_BASE_URL=https://.../v1
+export HARBOR_PARITY_CLAUDE_BIN=$HOME/.local/bin/claude
+# PATH for the agent's commands; put a Python 3.9.17 with the image's packages first
+export HARBOR_PARITY_AGENT_PATH=/path/to/python3.9.17/bin:/usr/local/bin:/usr/bin:/bin
+.venv-parity/bin/python tool/harbor_parity.py --dataset EvoEval_difficult \
+    --model deepseek-v4.1-flash --run-dir runs/run1 --workers 25
+```
+
+`runs/run1/summary.json` holds pass@1 (x100) and the status of each item; the agent's
+log and answer of each item are in `runs/run1/agent/`.
 

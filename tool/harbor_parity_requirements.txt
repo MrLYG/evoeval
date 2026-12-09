@@ -1,0 +1,17 @@
+# harbor-parity: Python 3.9.17 (the original's evaluation image), packages pinned to
+# the versions in evoeval/evoeval@sha256:47479ef7f0cc830659c99cae75cd03ba898773ca4643d54f27995bbd8d25dc7c,
+# plus what codegen/model.py and codegen/generate.py import.
+evalplus==0.2.0
+numpy==1.26.4
+termcolor==2.4.0
+tqdm==4.66.2
+wget==3.2
+tempdir==0.7.1
+appdirs==1.4.4
+multipledispatch==1.0.0
+rich==13.7.1
+openai==1.14.3
+httpx==0.27.0
+anthropic==0.21.3
+tiktoken==0.6.0
+google-generativeai==0.4.1
