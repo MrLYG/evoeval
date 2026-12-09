@@ -300,8 +300,11 @@ else is the original code at `d5ca310`:
   does not exist (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`, `NO_PROXY` = the gateway).
   Instruction files of parent folders (`AGENTS.md`, `CLAUDE.md`) are excluded with
   `claudeMdExcludes`, and a `.git` file that points nowhere keeps a repository above
-  the run folder out of the agent's context. torch, transformers and vLLM are
-  optional imports.
+  the run folder out of the agent's context. Linux Landlock (`codegen/landlock_exec.py`,
+  no root needed) confines the agent and all its commands: they may write below the
+  run folder and read the system folders, the Claude Code install and the agent's
+  Python (`HARBOR_PARITY_AGENT_READ`), and nothing else on the machine, as in a
+  sandbox. torch, transformers and vLLM are optional imports.
 - `tool/sanitize.py --whole-file`: the answer is a whole Python file, so the steps that
   cut a function out of a chat reply are left out (they would drop the agent's own
   imports and helper functions). The prompt's preamble still goes in front.
@@ -330,6 +333,8 @@ export OPENAI_BASE_URL=https://.../v1
 export HARBOR_PARITY_CLAUDE_BIN=$HOME/.local/bin/claude
 # PATH for the agent's commands; put a Python 3.9.17 with the image's packages first
 export HARBOR_PARITY_AGENT_PATH=/path/to/python3.9.17/bin:/usr/local/bin:/usr/bin:/bin
+# read-only folders of that Python (for a venv: the venv and its base installation)
+export HARBOR_PARITY_AGENT_READ=/path/to/venv:/path/to/base/python
 .venv-parity/bin/python tool/harbor_parity.py --dataset EvoEval_difficult \
     --model deepseek-v4.1-flash --run-dir runs/run1 --workers 25
 ```

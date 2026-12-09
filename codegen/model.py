@@ -880,6 +880,9 @@ class HarborClaudeCodeDecoder(DecoderBase):
       HARBOR_PARITY_RUN_ROOT      folder for the per-run folders
       HARBOR_PARITY_AGENT_PATH    PATH for the agent's commands (after claude's folder)
       HARBOR_PARITY_AGENT_TIMEOUT seconds (default 900, the task's agent timeout)
+      HARBOR_PARITY_AGENT_READ    more read-only folders for the agent (":"-separated),
+                                  for example the Python that HARBOR_PARITY_AGENT_PATH names
+      HARBOR_PARITY_LANDLOCK      "0" to run without the Landlock confinement
       OPENAI_API_KEY, OPENAI_BASE_URL  the model gateway (Anthropic messages API
                                   at the gateway root, as Harbor sets it)
     """
@@ -987,6 +990,32 @@ class HarborClaudeCodeDecoder(DecoderBase):
             with open(settings, "w") as f:
                 json.dump({"claudeMdExcludes": instruction_files}, f, indent=2)
 
+    def _confined(self, run_dir: str) -> List[str]:
+        """Prefix that confines the agent with Landlock (codegen/landlock_exec.py).
+
+        The Harbor sandbox shows the agent only its own container. Here the agent
+        and its commands may write below its run folder and read the system
+        folders, its own install and its Python; nothing else on this machine.
+        """
+        import sys
+
+        claude_dir = os.path.dirname(os.path.dirname(self.claude_bin))
+        read_only = [
+            "/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/etc", "/proc",
+            "/sys", "/run/systemd/resolve",
+            claude_dir,
+            os.path.dirname(os.path.dirname(os.path.realpath(self.claude_bin))),
+        ]
+        read_only += [p for p in os.environ.get("HARBOR_PARITY_AGENT_READ", "").split(":") if p]
+        prefix = [
+            sys.executable,
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "landlock_exec.py"),
+            "--rw", run_dir, "--rw", "/dev",
+        ]
+        for path in read_only:
+            prefix += ["--ro", path]
+        return prefix + ["--"]
+
     def _terminal_errors(self, log_path: str) -> List[str]:
         import json
 
@@ -1038,6 +1067,8 @@ class HarborClaudeCodeDecoder(DecoderBase):
             "--permission-mode=bypassPermissions",
             "--print",
         ]
+        if os.environ.get("HARBOR_PARITY_LANDLOCK", "1") != "0":
+            command = self._confined(run_dir) + command
         status = "ok"
         start = time.time()
         with open(instruction_path, "rb") as stdin, open(log_path, "wb") as log:
