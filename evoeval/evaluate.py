@@ -113,7 +113,7 @@ def check_correctness(
         problem["entry_point"],
         task_id=problem["task_id"],
         expected=expected_output["base"],
-        atol=problem.get("atol", 0),  # harbor-parity: item atol, used only by the HumanEval/32 oracle
+        atol=0,  # TODO check
         ref_time=expected_output["base_time"],
         fast_check=fast_check,
         min_time_limit=min_time_limit,
@@ -128,7 +128,7 @@ def check_correctness(
             problem["entry_point"],
             task_id=problem["task_id"],
             expected=expected_output["plus"],
-            atol=problem.get("atol", 0),  # harbor-parity: item atol, used only by the HumanEval/32 oracle
+            atol=0,  # TODO check
             ref_time=expected_output["plus_time"],
             fast_check=fast_check,
             min_time_limit=min_time_limit,

@@ -246,10 +246,7 @@ def unsafe_execute(
                             or "verbose" in dataset
                             or "concise" in dataset
                         ) and task_id == "HumanEval/32":
-                            # harbor-parity fix: the call had its arguments swapped and
-                            # raised for every answer. EvalPlus checks
-                            # abs(_poly(*inp, out)) <= atol with the item's atol.
-                            assert abs(_poly(*inp, out)) <= atol
+                            assert abs(_poly(*out, inp)) <= 1e-6
 
                         # =================== Difficult ================== #
                         elif "difficult" in dataset and task_id == "EvoEval/10":
