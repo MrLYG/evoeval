@@ -266,7 +266,11 @@ What the branch adds:
 - `codegen/harbor_agent.py`, `codegen/harbor_agent.Dockerfile`: run the agent in a fresh [Daytona](https://www.daytona.io/) sandbox (Python 3.9.17, 1 CPU, 2 GB), launched as Harbor 0.28.0 launches its built-in mini-swe-agent (same install, command line, environment variables; network open while installing, only the model endpoint while working; 900 s limit).
 - `tool/sanitize.py --agent-files`: an answer file is a whole Python file, not a reply, so it is kept whole (the agent's own imports and helper functions stay), with the prompt's preamble (imports, helper functions) in front, as `sanitize_folder` puts it. `from __future__` imports go first.
 - `tool/harbor_parity_data.py`: EvoEval_difficult with the fix of `EvoEval/23` and without `EvoEval/32` and `EvoEval/73`, whose references the authors confirmed as wrong in issue #2 (98 items).
-- `tool/run_harbor_parity.sh`: one parity run.
+- `tool/run_harbor_parity.sh`, `requirements-harbor-parity-{gen,eval}.txt`: one parity run and its two environments.
+
+Files of upstream EvoEval that the branch changes: `codegen/model.py` (the new decoder; optional local-model imports), `tool/sanitize.py` (the new `--agent-files` mode; `sanitize_folder` is unchanged) and this README. The evaluator (`evoeval/`) is unchanged.
+
+Agent settings, the same on both parity sides: mini-swe-agent 2.4.6 with its built-in `mini` config, `--cost-limit 0`, LiteLLM timeout 3600 s, no temperature or token limit set (the agent's defaults); 900 s per item. `--greedy --temperature 0` of `generate.py` apply to model decoders and are not passed to the agent. Model: requested as `deepseek-v4.1-flash` (LiteLLM `openai/deepseek-v4.1-flash`); the gateway served `deepseek-v4-1-flash-261017`.
 
 Reproduce one original-side run:
 
