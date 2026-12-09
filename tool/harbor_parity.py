@@ -135,12 +135,14 @@ def generate_one(args, run_dir, data_dir, task_id):
     os.makedirs(os.path.join(run_dir, "logs"), exist_ok=True)
     for attempt in range(args.api_retries + 1):
         start = time.time()
+        before = {name for name, _ in agent_results(agent_dir)}
         with open(os.path.join(run_dir, "logs", f"generate-{item}-{attempt}.log"), "w") as log:
             proc = subprocess.run(
                 command, env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT
             )
-        runs = agent_results(agent_dir)
-        last = runs[-1][1] if runs else {"status": "no-run"}
+        # The agent run of this attempt is the run folder that did not exist before.
+        new = [result for name, result in agent_results(agent_dir) if name not in before]
+        last = new[-1] if new else {"status": "no-run"}
         record = {
             "task_id": task_id,
             "attempt": attempt,
@@ -214,6 +216,17 @@ def main():
             proxy.wait()
         with open(os.path.join(run_dir, "generate.json"), "w") as f:
             json.dump(records, f, indent=2)
+        # Infrastructure failures are run again, never scored (as Harbor does).
+        failed = [
+            r["task_id"]
+            for r in records
+            if r["generate_returncode"] != 0 or r["agent"].get("status") in ("api_error", "no-run")
+        ]
+        if failed:
+            raise SystemExit(
+                f"{len(failed)} items ended with an infrastructure error after "
+                f"{args.api_retries + 1} attempts: {failed}; run them again"
+            )
     generate_seconds = round(time.time() - started, 1)
 
     sanitized = model_dir + "-sanitized"
