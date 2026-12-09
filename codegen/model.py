@@ -930,6 +930,17 @@ class HarborClaudeCodeDecoder(DecoderBase):
             "IS_SANDBOX": "1",
             "CLAUDE_CONFIG_DIR": os.path.join(run_dir, "sessions"),
         }
+        # The Harbor task gives the agent no network except the model endpoint
+        # (network_mode = "no-network"). Here a proxy that does not exist takes all
+        # other HTTP(S) traffic of the agent and its commands; only the gateway is
+        # reached directly.
+        from urllib.parse import urlsplit
+
+        dead_proxy = "http://127.0.0.1:9"
+        gateway_host = urlsplit(base_url).hostname
+        for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
+            env[name] = env[name.lower()] = dead_proxy
+        env["NO_PROXY"] = env["no_proxy"] = gateway_host
         for alias in (
             "ANTHROPIC_DEFAULT_SONNET_MODEL",
             "ANTHROPIC_DEFAULT_OPUS_MODEL",

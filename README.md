@@ -295,18 +295,20 @@ else is the original code at `d5ca310`:
   Harbor's claude-code agent (harbor 0.28.0):
   `claude --verbose --output-format=stream-json --disallowedTools WebSearch,WebFetch
   --permission-mode=bypassPermissions --print`, instruction on stdin, timeout 900 s.
-  The content of `solution.py` is the answer. torch, transformers and vLLM are
+  The content of `solution.py` is the answer. As in the Harbor sandbox, the agent has
+  no network except the model endpoint: all other HTTP(S) traffic goes to a proxy that
+  does not exist (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`, `NO_PROXY` = the gateway).
+  Instruction files of parent folders (`AGENTS.md`, `CLAUDE.md`) are excluded with
+  `claudeMdExcludes`, and a `.git` file that points nowhere keeps a repository above
+  the run folder out of the agent's context. torch, transformers and vLLM are
   optional imports.
 - `tool/sanitize.py --whole-file`: the answer is a whole Python file, so the steps that
   cut a function out of a chat reply are left out (they would drop the agent's own
   imports and helper functions). The prompt's preamble still goes in front.
-- `evoeval/eval_test/__init__.py`, `evoeval/evaluate.py`: the HumanEval/32 oracle of
-  Verbose and Concise called `_poly(*out, inp)`, which raises for every answer; it now
-  checks `abs(_poly(*inp, out)) <= atol` with the item's `atol`, as EvalPlus does.
-  (Not used by EvoEval_difficult.)
 - `evoeval/data.py`: Difficult EvoEval/32 and EvoEval/73 are excluded (wrong
   references, issue #2); the reference of Difficult EvoEval/23 ignores all whitespace
   (issue #2).
+- The scorer (`evoeval/evaluate.py`, `evoeval/eval_test/`) is unchanged.
 - `tool/harbor_parity.py`: runs `codegen/generate.py` (one process per item,
   `--id-range n n+1`), `tool/sanitize.py --whole-file` and `python -m evoeval.evaluate`
   (with a new cache folder), and writes `summary.json` (pass@1 and the status of each item).
