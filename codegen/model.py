@@ -882,6 +882,8 @@ class HarborClaudeCodeDecoder(DecoderBase):
       HARBOR_PARITY_AGENT_TIMEOUT seconds (default 900, the task's agent timeout)
       HARBOR_PARITY_AGENT_READ    more read-only folders for the agent (":"-separated),
                                   for example the Python that HARBOR_PARITY_AGENT_PATH names
+      HARBOR_PARITY_PROXY_PORT    port of tool/harbor_parity_proxy.py (started by
+                                  tool/harbor_parity.py), the agent's only network
       HARBOR_PARITY_LANDLOCK      "0" to run without the Landlock confinement
       OPENAI_API_KEY, OPENAI_BASE_URL  the model gateway (Anthropic messages API
                                   at the gateway root, as Harbor sets it)
@@ -934,16 +936,12 @@ class HarborClaudeCodeDecoder(DecoderBase):
             "CLAUDE_CONFIG_DIR": os.path.join(run_dir, "sessions"),
         }
         # The Harbor task gives the agent no network except the model endpoint
-        # (network_mode = "no-network"). Here a proxy that does not exist takes all
-        # other HTTP(S) traffic of the agent and its commands; only the gateway is
-        # reached directly.
-        from urllib.parse import urlsplit
-
-        dead_proxy = "http://127.0.0.1:9"
-        gateway_host = urlsplit(base_url).hostname
+        # (network_mode = "no-network"). Here all traffic goes through
+        # tool/harbor_parity_proxy.py, which lets through only the gateway; Landlock
+        # allows TCP connections only to that proxy (see _confined).
+        proxy = "http://127.0.0.1:" + os.environ["HARBOR_PARITY_PROXY_PORT"]
         for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
-            env[name] = env[name.lower()] = dead_proxy
-        env["NO_PROXY"] = env["no_proxy"] = gateway_host
+            env[name] = env[name.lower()] = proxy
         for alias in (
             "ANTHROPIC_DEFAULT_SONNET_MODEL",
             "ANTHROPIC_DEFAULT_OPUS_MODEL",
@@ -996,6 +994,7 @@ class HarborClaudeCodeDecoder(DecoderBase):
         The Harbor sandbox shows the agent only its own container. Here the agent
         and its commands may write below its run folder and read the system
         folders, its own install and its Python; nothing else on this machine.
+        TCP connections are allowed only to the proxy, which reaches only the gateway.
         """
         import sys
 
@@ -1011,6 +1010,7 @@ class HarborClaudeCodeDecoder(DecoderBase):
             sys.executable,
             os.path.join(os.path.dirname(os.path.abspath(__file__)), "landlock_exec.py"),
             "--rw", run_dir, "--rw", "/dev",
+            "--tcp-connect", os.environ["HARBOR_PARITY_PROXY_PORT"],
         ]
         for path in read_only:
             prefix += ["--ro", path]

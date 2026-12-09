@@ -296,15 +296,17 @@ else is the original code at `d5ca310`:
   `claude --verbose --output-format=stream-json --disallowedTools WebSearch,WebFetch
   --permission-mode=bypassPermissions --print`, instruction on stdin, timeout 900 s.
   The content of `solution.py` is the answer. As in the Harbor sandbox, the agent has
-  no network except the model endpoint: all other HTTP(S) traffic goes to a proxy that
-  does not exist (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`, `NO_PROXY` = the gateway).
+  no network except the model endpoint: Landlock allows TCP connections only to
+  `tool/harbor_parity_proxy.py` (started by `tool/harbor_parity.py`), which accepts
+  only `CONNECT <gateway>:443` and logs every request to `proxy.log`.
   Instruction files of parent folders (`AGENTS.md`, `CLAUDE.md`) are excluded with
   `claudeMdExcludes`, and a `.git` file that points nowhere keeps a repository above
   the run folder out of the agent's context. Linux Landlock (`codegen/landlock_exec.py`,
   no root needed) confines the agent and all its commands: they may write below the
   run folder and read the system folders, the Claude Code install and the agent's
   Python (`HARBOR_PARITY_AGENT_READ`), and nothing else on the machine, as in a
-  sandbox. torch, transformers and vLLM are optional imports.
+  sandbox (Linux 6.7 or newer for the TCP rule). torch, transformers and vLLM are
+  optional imports.
 - `tool/sanitize.py --whole-file`: the answer is a whole Python file, so the steps that
   cut a function out of a chat reply are left out (they would drop the agent's own
   imports and helper functions). The prompt's preamble still goes in front.

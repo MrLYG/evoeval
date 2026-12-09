@@ -8,7 +8,9 @@ Every step is the original's own code; this script only runs them in order:
              harbor-parity fixes and exclusions when it loads the file.
 2. generate  codegen/generate.py --model claude-code--<model> --greedy, one
              process per item (--id-range n n+1), --workers processes at a time.
-             The HarborClaudeCodeDecoder (codegen/model.py) runs Claude Code.
+             The HarborClaudeCodeDecoder (codegen/model.py) runs Claude Code,
+             confined by Landlock; its only network is tool/harbor_parity_proxy.py
+             (started here), which lets through only the model gateway.
              Runs that end with a model-API error are run again (at most
              --api-retries times), as Harbor retries such trials.
 3. sanitize  tool/sanitize.py --whole-file (prompt preamble + whole solution.py).
@@ -29,16 +31,24 @@ import gzip
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from evoeval.data import EVOEVAL_VERSION, get_dataset_metadata  # noqa: E402
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def write_data(dataset, run_dir, task_ids):
@@ -165,10 +175,31 @@ def main():
     started = time.time()
     records = []
     if not args.skip_generate:
-        with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            records = list(
-                pool.map(lambda t: generate_one(args, run_dir, data_dir, t), ids)
-            )
+        # The agent's only network: a proxy that lets through only the gateway.
+        port = free_port()
+        gateway = urlsplit(os.environ["OPENAI_BASE_URL"]).hostname
+        proxy = subprocess.Popen(
+            [
+                sys.executable,
+                os.path.join(ROOT, "tool", "harbor_parity_proxy.py"),
+                "--allow",
+                gateway,
+                "--port",
+                str(port),
+                "--log",
+                os.path.join(run_dir, "proxy.log"),
+            ]
+        )
+        os.environ["HARBOR_PARITY_PROXY_PORT"] = str(port)
+        time.sleep(1)
+        try:
+            with ThreadPoolExecutor(max_workers=args.workers) as pool:
+                records = list(
+                    pool.map(lambda t: generate_one(args, run_dir, data_dir, t), ids)
+                )
+        finally:
+            proxy.terminate()
+            proxy.wait()
         with open(os.path.join(run_dir, "generate.json"), "w") as f:
             json.dump(records, f, indent=2)
     generate_seconds = round(time.time() - started, 1)
