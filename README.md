@@ -310,9 +310,11 @@ else is the original code at `d5ca310`:
 - `tool/sanitize.py --whole-file`: the answer is a whole Python file, so the steps that
   cut a function out of a chat reply are left out (they would drop the agent's own
   imports and helper functions). The prompt's preamble still goes in front.
-- `evoeval/data.py`: Difficult EvoEval/32 and EvoEval/73 are excluded (wrong
-  references, issue #2); the reference of Difficult EvoEval/23 ignores all whitespace
-  (issue #2).
+- `evoeval/data.py`: broken items of Difficult (issue #2, confirmed by the authors):
+  EvoEval/73 is excluded (wrong reference; its docstring example is wrong too); the
+  reference of EvoEval/23 ignores all whitespace; the reference of EvoEval/32 returns
+  the zero it found (rounded to 2 decimals) when the endpoint signs differ, as its
+  docstring says, instead of None (3 test inputs).
 - The scorer (`evoeval/evaluate.py`, `evoeval/eval_test/`) is unchanged.
 - `tool/harbor_parity.py`: runs `codegen/generate.py` (one process per item,
   `--id-range n n+1`), `tool/sanitize.py --whole-file` and `python -m evoeval.evaluate`
