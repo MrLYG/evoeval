@@ -9,15 +9,28 @@ os.environ["HF_HOME"] = os.environ.get("HF_HOME", "/ColossalTitan/huggingface/")
 import anthropic
 import google.generativeai as genai
 import openai
-import torch
-from transformers import (
-    AutoModelForCausalLM,
-    AutoModelForSeq2SeqLM,
-    AutoTokenizer,
-    StoppingCriteria,
-    StoppingCriteriaList,
-)
-from vllm import LLM, SamplingParams
+try:
+    import torch
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoModelForSeq2SeqLM,
+        AutoTokenizer,
+        StoppingCriteria,
+        StoppingCriteriaList,
+    )
+    from vllm import LLM, SamplingParams
+except ImportError:
+    # harbor-parity: the API and agent decoders run without the local-model stack
+    # (torch, transformers, vllm). The local-model decoders still need it.
+    class _NoTorch:  # class bodies below use @torch.inference_mode()
+        @staticmethod
+        def inference_mode():
+            return lambda fn: fn
+
+    torch = _NoTorch()
+    AutoModelForCausalLM = AutoModelForSeq2SeqLM = AutoTokenizer = None
+    StoppingCriteria = object
+    StoppingCriteriaList = LLM = SamplingParams = None
 
 from evoeval.util.api_request import (
     create_anthropic_config,
@@ -851,6 +864,35 @@ class OpenAIChatDecoder(DecoderBase):
         return outputs
 
 
+class MiniSweAgentDecoder(DecoderBase):
+    """harbor-parity: a command-line agent (mini-swe-agent) as the solver.
+
+    The agent gets the user message of the API decoders (the generation_template of
+    OpenAIChatDecoder), plus one line that says where the answer goes. It runs in a fresh
+    sandbox (see harbor_agent.py), and its reply is the content of the answer file.
+    """
+
+    answer_line = "Save the completed code snippet to `/workspace/solution.py`."
+
+    def __init__(self, name: str, model_name: str, **kwargs) -> None:
+        super().__init__(name, **kwargs)
+        self.model_name = model_name
+
+    def instruction(self, prompt: str) -> str:
+        message = OpenAIChatDecoder.generation_template.format(prompt=prompt.strip())
+        text = message + "\n\n" + self.answer_line + "\n"
+        # Some prompts hold Windows line endings. Harbor reads its instruction file with
+        # universal newlines, so both parity sides give the agent "\n" line endings.
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+
+    def codegen(
+        self, prompt: str, do_sample: bool = True, num_samples: int = 200
+    ) -> List[str]:
+        from harbor_agent import run_mini_swe_agent
+
+        return [run_mini_swe_agent(self.instruction(prompt), self.model_name)]
+
+
 class StarCoder2(HFTorchDecoder):
     def codegen(
         self, prompt: str, do_sample: bool = True, num_samples: int = 200
@@ -968,6 +1010,16 @@ def make_model(name: str, batch_size: int = 1, temperature: float = 0.8):
             name="GPT4",
             temperature=temperature,
             model_name="gpt-4-turbo-preview",
+            conversational=True,
+        )
+    elif name == "mini-swe-agent":
+        # harbor-parity: the model of the agent comes from HARBOR_PARITY_AGENT_MODEL
+        # (LiteLLM form, for example openai/deepseek-v4.1-flash).
+        return MiniSweAgentDecoder(
+            batch_size=batch_size,
+            name="mini-swe-agent",
+            temperature=temperature,
+            model_name=os.environ["HARBOR_PARITY_AGENT_MODEL"],
             conversational=True,
         )
     elif name in ["gpt-4", "gpt-4-1106-preview"]:
