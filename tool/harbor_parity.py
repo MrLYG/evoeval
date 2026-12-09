@@ -107,7 +107,8 @@ def generate_one(args, run_dir, data_dir, task_id):
         EVOEVAL_OVERRIDE_PATH=data_dir,
         PYTHONPATH=ROOT,
         HARBOR_PARITY_RUN_ROOT=agent_dir,
-        XDG_CACHE_HOME=os.path.join(run_dir, "cache-generate"),
+        # One cache folder per process: evoeval/data.py creates it without exist_ok.
+        XDG_CACHE_HOME=os.path.join(run_dir, "cache-generate", item),
     )
     command = [
         sys.executable,
