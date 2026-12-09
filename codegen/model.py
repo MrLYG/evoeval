@@ -9,15 +9,29 @@ os.environ["HF_HOME"] = os.environ.get("HF_HOME", "/ColossalTitan/huggingface/")
 import anthropic
 import google.generativeai as genai
 import openai
-import torch
-from transformers import (
-    AutoModelForCausalLM,
-    AutoModelForSeq2SeqLM,
-    AutoTokenizer,
-    StoppingCriteria,
-    StoppingCriteriaList,
-)
-from vllm import LLM, SamplingParams
+try:
+    import torch
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoModelForSeq2SeqLM,
+        AutoTokenizer,
+        StoppingCriteria,
+        StoppingCriteriaList,
+    )
+    from vllm import LLM, SamplingParams
+except ImportError:
+    # harbor-parity: the agent backend (HarborClaudeCodeDecoder) needs no local
+    # model stack. Stubs keep this module importable without torch and vLLM.
+    class _TorchStub:
+        @staticmethod
+        def inference_mode():
+            return lambda fn: fn
+
+    torch = _TorchStub()
+    AutoModelForCausalLM = AutoModelForSeq2SeqLM = AutoTokenizer = None
+    StoppingCriteria = object
+    StoppingCriteriaList = None
+    LLM = SamplingParams = None
 
 from evoeval.util.api_request import (
     create_anthropic_config,
@@ -851,6 +865,223 @@ class OpenAIChatDecoder(DecoderBase):
         return outputs
 
 
+class HarborClaudeCodeDecoder(DecoderBase):
+    """harbor-parity: the Claude Code command line as the solver, one run per item.
+
+    The agent gets the text that the API chat models get
+    (OpenAIChatDecoder.generation_template) plus one line that says where the
+    answer goes; the Harbor task's instruction.md is the same text. Claude Code
+    starts with the command line and environment of Harbor's claude-code agent
+    (harbor 0.28.0, ClaudeCode.run), in a new empty folder on this machine. The
+    answer is the content of the solution.py that it leaves there ("" if none).
+
+    Settings come from the environment:
+      HARBOR_PARITY_CLAUDE_BIN    path of the installed claude executable
+      HARBOR_PARITY_RUN_ROOT      folder for the per-run folders
+      HARBOR_PARITY_AGENT_PATH    PATH for the agent's commands (after claude's folder)
+      HARBOR_PARITY_AGENT_TIMEOUT seconds (default 900, the task's agent timeout)
+      OPENAI_API_KEY, OPENAI_BASE_URL  the model gateway (Anthropic messages API
+                                  at the gateway root, as Harbor sets it)
+    """
+
+    generation_template = OpenAIChatDecoder.generation_template
+    answer_line = (
+        "\n\nSave the completed code in the file `solution.py` in the current directory.\n"
+    )
+    # Terminal error text that marks a failure of the model API, not of the agent.
+    # Such runs are infrastructure errors and are run again (as Harbor retries them).
+    api_error_markers = (
+        "API Error",
+        "api_error",
+        "overloaded",
+        "rate limit",
+        "rate_limit",
+        "Connection error",
+        "ECONNRESET",
+        "socket hang up",
+    )
+
+    def __init__(self, name: str, model_name: str, **kwargs) -> None:
+        super().__init__(name, **kwargs)
+        self.model_name = model_name
+        self.claude_bin = os.environ["HARBOR_PARITY_CLAUDE_BIN"]
+        self.run_root = os.environ["HARBOR_PARITY_RUN_ROOT"]
+        self.agent_path = os.environ.get(
+            "HARBOR_PARITY_AGENT_PATH", "/usr/local/bin:/usr/bin:/bin"
+        )
+        self.timeout = float(os.environ.get("HARBOR_PARITY_AGENT_TIMEOUT", "900"))
+
+    def _agent_env(self, run_dir: str) -> dict:
+        base_url = os.environ["OPENAI_BASE_URL"].rstrip("/")
+        if base_url.endswith("/v1"):
+            base_url = base_url[: -len("/v1")]
+        env = {
+            "PATH": os.path.dirname(self.claude_bin) + ":" + self.agent_path,
+            "HOME": os.path.join(run_dir, "home"),
+            "TMPDIR": os.path.join(run_dir, "tmp"),
+            "LANG": "C.UTF-8",
+            "SHELL": "/bin/bash",
+            # As Harbor's claude-code agent sets them:
+            "ANTHROPIC_API_KEY": os.environ["OPENAI_API_KEY"],
+            "ANTHROPIC_BASE_URL": base_url,
+            "CLAUDE_CODE_OAUTH_TOKEN": "",
+            "ANTHROPIC_MODEL": self.model_name,
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "IS_SANDBOX": "1",
+            "CLAUDE_CONFIG_DIR": os.path.join(run_dir, "sessions"),
+        }
+        for alias in (
+            "ANTHROPIC_DEFAULT_SONNET_MODEL",
+            "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+            "ANTHROPIC_DEFAULT_FABLE_MODEL",
+            "CLAUDE_CODE_SUBAGENT_MODEL",
+        ):
+            env[alias] = self.model_name
+        return env
+
+    def _isolate(self, run_dir: str) -> None:
+        """Keep folders above the run folder out of the agent's context.
+
+        In the Harbor sandbox the agent's folder has no git repository and no
+        instruction files above it. Claude Code reads both from parent folders.
+        A `.git` file that points nowhere ends its search for a repository at the
+        run folder (git then reports "not a git repository"), and the
+        `claudeMdExcludes` setting drops instruction files of parent folders.
+        """
+        import json
+
+        instruction_files = []
+        inside_git = False
+        folder = os.path.dirname(os.path.abspath(run_dir))
+        while True:
+            for name in ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"):
+                path = os.path.join(folder, name)
+                if os.path.exists(path):
+                    instruction_files.append(path)
+            path = os.path.join(folder, ".claude", "CLAUDE.md")
+            if os.path.exists(path):
+                instruction_files.append(path)
+            if os.path.exists(os.path.join(folder, ".git")):
+                inside_git = True
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
+        if inside_git:
+            with open(os.path.join(run_dir, ".git"), "w") as f:
+                f.write("gitdir: " + os.path.join(run_dir, "no-repository") + "\n")
+        if instruction_files:
+            settings = os.path.join(run_dir, "sessions", "settings.json")
+            with open(settings, "w") as f:
+                json.dump({"claudeMdExcludes": instruction_files}, f, indent=2)
+
+    def _terminal_errors(self, log_path: str) -> List[str]:
+        import json
+
+        errors = []
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "error" or (
+                    event.get("type") == "result"
+                    and (
+                        event.get("is_error") is True
+                        or str(event.get("subtype", "")).startswith("error")
+                    )
+                ):
+                    errors.append(json.dumps(event)[:2000])
+        return errors
+
+    def codegen(
+        self, prompt: str, do_sample: bool = True, num_samples: int = 200
+    ) -> List[str]:
+        import json
+        import signal
+        import subprocess
+        import tempfile
+        import time
+
+        message = self.generation_template.format(prompt=prompt.strip()) + self.answer_line
+        os.makedirs(self.run_root, exist_ok=True)
+        run_dir = tempfile.mkdtemp(prefix="run-", dir=self.run_root)
+        for sub in ("workspace", "home", "tmp", "sessions"):
+            os.makedirs(os.path.join(run_dir, sub))
+        self._isolate(run_dir)
+        instruction_path = os.path.join(run_dir, "instruction.txt")
+        with open(instruction_path, "w", encoding="utf-8") as f:
+            f.write(message)
+        workspace = os.path.join(run_dir, "workspace")
+        log_path = os.path.join(run_dir, "claude-code.txt")
+        command = [
+            self.claude_bin,
+            "--verbose",
+            "--output-format=stream-json",
+            "--disallowedTools",
+            "WebSearch,WebFetch",
+            "--permission-mode=bypassPermissions",
+            "--print",
+        ]
+        status = "ok"
+        start = time.time()
+        with open(instruction_path, "rb") as stdin, open(log_path, "wb") as log:
+            proc = subprocess.Popen(
+                command,
+                cwd=workspace,
+                env=self._agent_env(run_dir),
+                stdin=stdin,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                proc.wait(timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+                status = "timeout"
+        # End what the agent left running in the background, as a sandbox does.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        errors = self._terminal_errors(log_path)
+        if status == "ok" and proc.returncode != 0:
+            text = "\n".join(errors)
+            api = any(m.lower() in text.lower() for m in self.api_error_markers)
+            status = "api_error" if api else "nonzero_exit"
+
+        answer_path = os.path.join(workspace, "solution.py")
+        answer = ""
+        answer_state = "missing"
+        if os.path.isfile(answer_path):
+            with open(answer_path, "rb") as f:
+                raw = f.read()
+            try:
+                answer = raw.decode("utf-8")
+                answer_state = "ok"
+            except UnicodeDecodeError:
+                answer_state = "not-utf8"
+        with open(os.path.join(run_dir, "result.json"), "w") as f:
+            json.dump(
+                {
+                    "status": status,
+                    "returncode": proc.returncode,
+                    "seconds": round(time.time() - start, 1),
+                    "answer": answer_state,
+                    "terminal_errors": errors,
+                },
+                f,
+                indent=2,
+            )
+        return [answer]
+
+
 class StarCoder2(HFTorchDecoder):
     def codegen(
         self, prompt: str, do_sample: bool = True, num_samples: int = 200
@@ -1197,5 +1428,14 @@ def make_model(name: str, batch_size: int = 1, temperature: float = 0.8):
                 name=f"google/gemma-{nb}b",
                 temperature=temperature,
             )
+    elif name.startswith("claude-code--"):
+        # harbor-parity: e.g. "claude-code--deepseek-v4.1-flash"
+        return HarborClaudeCodeDecoder(
+            batch_size=batch_size,
+            name=name,
+            temperature=temperature,
+            model_name=name[len("claude-code--") :],
+            conversational=True,
+        )
 
     raise ValueError(f"Invalid model name: {name}")
