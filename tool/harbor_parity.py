@@ -15,7 +15,9 @@ Every step is the original's own code; this script only runs them in order:
              --api-retries times), as Harbor retries such trials.
 3. sanitize  tool/sanitize.py --whole-file (prompt preamble + whole solution.py).
 4. evaluate  python -m evoeval.evaluate on the sanitized samples, with a new cache
-             folder, so the expected outputs are computed in this run.
+             folder, so the expected outputs are computed in this run; on this
+             machine, or (--evaluate-on daytona) in a 1-CPU Daytona sandbox with the
+             original's evaluation image, the hardware of the Harbor verifier.
 
 Writes <run-dir>/summary.json: pass@1 (as the original prints it, x100) and the
 status of each item.
@@ -162,6 +164,15 @@ def main():
     parser.add_argument(
         "--skip-generate", action="store_true", help="only sanitize and evaluate"
     )
+    parser.add_argument(
+        "--evaluate-on",
+        choices=["local", "daytona"],
+        default="local",
+        help="daytona: run the evaluator in a 1-CPU Daytona sandbox, the hardware of "
+        "the Harbor verifier (needs HARBOR_PARITY_DAYTONA_PYTHON, a Python with the "
+        "Daytona SDK, and DAYTONA_API_KEY)",
+    )
+    parser.add_argument("--label", action="append", default=[], help="Daytona sandbox label k=v")
     args = parser.parse_args()
 
     run_dir = os.path.abspath(args.run_dir)
@@ -224,31 +235,55 @@ def main():
         stdout=subprocess.DEVNULL,
     )
 
-    cache = os.path.join(run_dir, "cache-evaluate")
-    if os.path.isdir(cache):
-        shutil.rmtree(cache)
-    evaluation = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "evoeval.evaluate",
-            "--dataset",
-            args.dataset,
-            "--samples",
-            sanitized,
-        ],
-        env=dict(
-            os.environ,
-            EVOEVAL_OVERRIDE_PATH=data_dir,
-            PYTHONPATH=ROOT,
-            XDG_CACHE_HOME=cache,
-        ),
-        cwd=ROOT,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-    )
+    if args.evaluate_on == "daytona":
+        # Same hardware as the Harbor verifier: a 1-CPU Daytona sandbox with the
+        # original's evaluation image (tool/harbor_parity_score_daytona.py).
+        results_file = os.path.join(sanitized, "eval_results.json")
+        if os.path.exists(results_file):
+            os.remove(results_file)
+        evaluation = subprocess.run(
+            [
+                os.environ["HARBOR_PARITY_DAYTONA_PYTHON"],
+                os.path.join(ROOT, "tool", "harbor_parity_score_daytona.py"),
+                "--dataset",
+                args.dataset,
+                "--data-dir",
+                data_dir,
+                "--samples",
+                sanitized,
+            ]
+            + [x for label in args.label for x in ("--label", label)],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+    else:
+        cache = os.path.join(run_dir, "cache-evaluate")
+        if os.path.isdir(cache):
+            shutil.rmtree(cache)
+        evaluation = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "evoeval.evaluate",
+                "--dataset",
+                args.dataset,
+                "--samples",
+                sanitized,
+            ],
+            env=dict(
+                os.environ,
+                EVOEVAL_OVERRIDE_PATH=data_dir,
+                PYTHONPATH=ROOT,
+                XDG_CACHE_HOME=cache,
+            ),
+            cwd=ROOT,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
     with open(os.path.join(run_dir, "evaluate.log"), "w") as f:
         f.write(evaluation.stdout)
 
@@ -263,6 +298,7 @@ def main():
         "n_pass": passed,
         "pass@1": round(100.0 * passed / len(status), 4),
         "generate_seconds": generate_seconds,
+        "evaluate_on": args.evaluate_on,
         "status": status,
     }
     with open(os.path.join(run_dir, "summary.json"), "w") as f:

@@ -317,6 +317,12 @@ else is the original code at `d5ca310`:
 - `tool/harbor_parity.py`: runs `codegen/generate.py` (one process per item,
   `--id-range n n+1`), `tool/sanitize.py --whole-file` and `python -m evoeval.evaluate`
   (with a new cache folder), and writes `summary.json` (pass@1 and the status of each item).
+- `tool/harbor_parity_score_daytona.py` (`--evaluate-on daytona`): the evaluator's time
+  limit is max(1 s, 4 x the reference's time), so a slow answer can pass on one machine
+  and fail on another (EvoEval/23 has a 10-million-character test). The parity runs
+  score the original side with the unchanged `python -m evoeval.evaluate ... --parallel 1`
+  in a Daytona sandbox with 1 CPU, 8 GB and the original's evaluation image, the
+  hardware of the Harbor verifier.
 
 Setup (Python 3.9.17, the version of the original's evaluation image):
 
@@ -337,8 +343,10 @@ export HARBOR_PARITY_CLAUDE_BIN=$HOME/.local/bin/claude
 export HARBOR_PARITY_AGENT_PATH=/path/to/python3.9.17/bin:/usr/local/bin:/usr/bin:/bin
 # read-only folders of that Python (for a venv: the venv and its base installation)
 export HARBOR_PARITY_AGENT_READ=/path/to/venv:/path/to/base/python
+# scoring in Daytona: a Python with the Daytona SDK and DAYTONA_API_KEY
+export HARBOR_PARITY_DAYTONA_PYTHON=/path/to/python-with-daytona   # pip install "daytona[v0-sdk]==2.10.0"
 .venv-parity/bin/python tool/harbor_parity.py --dataset EvoEval_difficult \
-    --model deepseek-v4.1-flash --run-dir runs/run1 --workers 25
+    --model deepseek-v4.1-flash --run-dir runs/run1 --workers 25 --evaluate-on daytona
 ```
 
 `runs/run1/summary.json` holds pass@1 (x100) and the status of each item; the agent's
