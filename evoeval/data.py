@@ -96,7 +96,8 @@ def get_evo_eval_plus_hash(dataset_name: str) -> str:
     evoeval_path = _ready_evo_eval_path(dataset_name)
     with open(evoeval_path, "rb") as f:
         evoeval = f.read()
-    return hashlib.md5(evoeval).hexdigest()
+    # harbor-parity: the fixes below change expected outputs, so they key the cache too
+    return hashlib.md5(evoeval + HARBOR_FIX_TAG).hexdigest()
 
 
 def get_evo_eval(dataset_name: str):
@@ -104,4 +105,33 @@ def get_evo_eval(dataset_name: str):
     with open(evoeval_path, "r") as f:
         data = {json.loads(task)["task_id"]: json.loads(task) for task in f.readlines()}
 
+    return _apply_harbor_fixes(dataset_name, data)
+
+
+# harbor-parity: items that are broken in the original release (see README,
+# "Harbor parity"). Both parity sides use the same changes.
+# Excluded: the authors confirmed a wrong reference (issue #2) and no source
+# gives the corrected one.
+HARBOR_EXCLUDED = {
+    "EvoEval_difficult": {"EvoEval/32", "EvoEval/73"},
+}
+# Fixed: the authors confirmed the intended behaviour (issue #2: "we should
+# count all whitespace here"), so the reference ignores all whitespace.
+HARBOR_REFERENCE_FIXES = {
+    ("EvoEval_difficult", "EvoEval/23"): (
+        "string = string.replace(' ', '')",
+        "string = ''.join(string.split())",
+    ),
+}
+HARBOR_FIX_TAG = b"harbor-parity-fixes-v1"
+
+
+def _apply_harbor_fixes(dataset_name: str, data: Dict) -> Dict:
+    for task_id in HARBOR_EXCLUDED.get(dataset_name, ()):
+        data.pop(task_id, None)
+    for (name, task_id), (old, new) in HARBOR_REFERENCE_FIXES.items():
+        if name == dataset_name and task_id in data:
+            solution = data[task_id]["canonical_solution"]
+            assert solution.count(old) == 1, (name, task_id)
+            data[task_id]["canonical_solution"] = solution.replace(old, new)
     return data

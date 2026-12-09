@@ -74,6 +74,21 @@ def to_four_space_indents(old_code):
     return new_code
 
 
+def whole_file_code(prompt_preamble: str, answer_file: str) -> str:
+    """harbor-parity: code to score for an answer that is a whole Python file.
+
+    A command-line agent writes its answer to `solution.py`. The steps of
+    `sanitize_folder` that cut the code out of a chat reply (text after the last
+    `def <entry_point>(`, end-of-text markers, keeping only the target function)
+    would drop the agent's own imports, helper functions and constants. They are
+    left out. The prompt's preamble (its imports and the given helper functions)
+    still goes in front, as in `sanitize_folder`.
+    """
+    if prompt_preamble and not prompt_preamble.endswith("\n"):
+        prompt_preamble += "\n"
+    return prompt_preamble + answer_file
+
+
 def sanitize_folder(args, folder):
     # task_id -> entry_point
     entry_point = {}
@@ -107,6 +122,16 @@ def sanitize_folder(args, folder):
 
         imports = prompts[task_id].split(def_left)[0]
         def_right = def_left.join(prompts[task_id].split(def_left)[1:])
+
+        if args.whole_file:  # harbor-parity
+            new_code = whole_file_code(imports, old_code)
+            new_pyf = pyf.replace(str(old_folder), str(new_folder))
+            if new_code.strip() != old_code.strip():
+                nsan += 1
+            pathlib.Path(new_pyf).parent.mkdir(parents=True, exist_ok=True)
+            with open(new_pyf, "w") as f:
+                f.write(new_code)
+            continue
 
         new_code = imports + def_left + old_code.split(def_left)[-1]
         chunks = new_code.split(def_left)  # imports + def_left + {def_right + impl}
@@ -163,6 +188,11 @@ def main():
     parser.add_argument("--dataset", type=str, required=True)
     parser.add_argument("--eof", action="store_true")
     parser.add_argument("--inplace", action="store_true")
+    parser.add_argument(
+        "--whole-file",
+        action="store_true",
+        help="harbor-parity: each sample is an agent's whole solution.py file",
+    )
     parser.add_argument(
         "--root_folder",
         action="store_true",
