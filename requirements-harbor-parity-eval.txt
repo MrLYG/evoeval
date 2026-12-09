@@ -1,0 +1,10 @@
+# harbor-parity: environment for tool/sanitize.py and evoeval/evaluate.py (Python 3.9), with the
+# versions of the evaluation image evoeval/evoeval@sha256:47479ef7f0cc830659c99cae75cd03ba898773ca4643d54f27995bbd8d25dc7c.
+evalplus==0.2.0
+numpy==1.26.4
+tqdm==4.66.2
+termcolor==2.4.0
+appdirs==1.4.4
+tempdir==0.7.1
+wget==3.2
+multipledispatch==1.0.0

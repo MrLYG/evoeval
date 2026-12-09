@@ -1,0 +1,16 @@
+# harbor-parity: environment for codegen/generate.py with the mini-swe-agent backend (Python >= 3.10).
+# The local-model stack (torch, transformers, vllm) is not needed for this backend.
+daytona==0.240.0
+evalplus==0.2.0
+appdirs==1.4.4
+tempdir==0.7.1
+wget==3.2
+multipledispatch==1.0.0
+numpy==2.5.5
+tqdm==4.70.1
+termcolor==3.4.0
+rich==15.0.0
+openai==3.66.0
+anthropic==2.18.0
+google-generativeai==0.8.6
+tiktoken==0.14.0

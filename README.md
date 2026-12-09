@@ -256,6 +256,36 @@ Further, we also provide all code samples from LLMs on the **EvoEval** benchmark
 Each LLM generation is packaged in a zip file named like `{model_name}_temp_0.0.zip`. You can unzip the folder and obtain the
 LLM generation for each of our 7 benchmarks + the original HumanEval problems. Note that we only evaluate the greedy output for each LLM.
 
+## 🚢 Harbor parity (branch `harbor-parity-v2`)
+
+This branch adds one solver to EvoEval's runner so that the [Harbor](https://github.com/harbor-framework/harbor) adapter of EvoEval_difficult (`evoeval-autoadapter`) can be compared with the original. Everything else is EvoEval as published (commit `d5ca310`, data release `v0.1.0`).
+
+What the branch adds:
+
+- `codegen/model.py`: `make_model("mini-swe-agent")`, a decoder that runs the command-line agent [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) 2.4.6 instead of one model call. The agent gets EvoEval's user message for API models (`Please complete the following code snippet.` + the prompt in a code block) and the line ``Save the completed code snippet to `/workspace/solution.py`.``; its reply is the content of that file. The local-model stack (torch, transformers, vllm) is optional for the API and agent decoders.
+- `codegen/harbor_agent.py`, `codegen/harbor_agent.Dockerfile`: run the agent in a fresh [Daytona](https://www.daytona.io/) sandbox (Python 3.9.17, 1 CPU, 2 GB), launched as Harbor 0.28.0 launches its built-in mini-swe-agent (same install, command line, environment variables; network open while installing, only the model endpoint while working; 900 s limit).
+- `tool/sanitize.py --agent-files`: an answer file is a whole Python file, not a reply, so it is kept whole (the agent's own imports and helper functions stay), with the prompt's preamble (imports, helper functions) in front, as `sanitize_folder` puts it. `from __future__` imports go first.
+- `tool/harbor_parity_data.py`: EvoEval_difficult with the fix of `EvoEval/23` and without `EvoEval/32` and `EvoEval/73`, whose references the authors confirmed as wrong in issue #2 (98 items).
+- `tool/run_harbor_parity.sh`: one parity run.
+
+Reproduce one original-side run:
+
+```bash
+git clone -b harbor-parity-v2 https://github.com/MrLYG/evoeval.git && cd evoeval
+uv venv --python 3.12 .venv-gen && VIRTUAL_ENV=.venv-gen uv pip install -r requirements-harbor-parity-gen.txt
+uv venv --python 3.9 .venv-eval && VIRTUAL_ENV=.venv-eval uv pip install -r requirements-harbor-parity-eval.txt
+export GEN_PYTHON=$PWD/.venv-gen/bin/python EVAL_PYTHON=$PWD/.venv-eval/bin/python
+export DAYTONA_API_KEY=... OPENAI_API_KEY=... OPENAI_BASE_URL=...   # model endpoint of the agent
+export HARBOR_PARITY_AGENT_MODEL=openai/deepseek-v4.1-flash
+tool/run_harbor_parity.sh runs/run1 30      # 30 sandboxes at a time
+```
+
+The last line of `runs/run1/evaluate.log` is the pass@1 of the run. The Harbor side runs the same agent on the adapter's tasks:
+
+```bash
+harbor run -p datasets/evoeval-autoadapter -a mini-swe-agent -m openai/deepseek-v4.1-flash --ak version=2.4.6 -e daytona
+```
+
 ## 📝 Citation
 
 ```bibtex
