@@ -354,3 +354,11 @@ export HARBOR_PARITY_DAYTONA_PYTHON=/path/to/python-with-daytona   # pip install
 `runs/run1/summary.json` holds pass@1 (x100) and the status of each item; the agent's
 log and answer of each item are in `runs/run1/agent/`.
 
+Parity results (EvoEval_difficult, 99 tasks, Claude Code 2.1.340, model
+`deepseek-v4.1-flash`, served as `deepseek-v4-1-flash-261017`, 3 runs per side):
+
+| Side | Runs (pass@1) | Mean ± sample SEM |
+|---|---|---|
+| This fork (original side) | 68.69, 69.70, 67.68 | 68.69 ± 0.58 |
+| Harbor adapter `evoeval-autoadapter` | 69.70, 67.68, 67.68 | 68.35 ± 0.67 |
+
