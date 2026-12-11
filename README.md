@@ -34,6 +34,48 @@ Checkout our 📃 [paper](https://arxiv.org/abs/2403.19114) and [webpage](https:
 
 
 
+## Harbor parity: mini-swe-agent as one more model
+
+This branch (`harbor-parity-v2`) adds one model to EvoEval, so that EvoEval itself can run the agent used for the parity experiment of the Harbor adapter `evoeval-autoadapter` (EvoEval_difficult). Everything else is EvoEval at commit `d5ca310`.
+
+**What changed against upstream `d5ca310`** (`git diff d5ca310..harbor-parity-v2`):
+
+| File | Change | Affects scores? |
+|---|---|---|
+| `codegen/model.py` | New class `MiniSweAgentDecoder` and its `make_model` entry `mini-swe-agent`. For each problem it builds the prompt of EvoEval's API chat models (`Please complete the following code snippet.` + the problem in a code block), adds one line (`Write the completed code snippet to \`solution.py\` in the current directory.`), runs `mini-swe-agent` as a subprocess in a new empty folder, and returns that file. The file is the complete solution, which `evoeval.evaluate` reads; `tool/sanitize.py` is not used. Each problem runs as a new user of its own (umask 077); afterwards the user's processes are killed and its files removed, so agents that run at the same time, or later, cannot see each other's work. | No change to scoring. |
+| `harbor_parity/setup_machine.sh` | Prepares one machine from EvoEval's evaluation image: Debian archive sources; the packages that `codegen/model.py` imports, pinned to versions of March 2024; the user `agent` with mini-swe-agent 2.4.6; removes the installed `evoeval`/`evalplus` packages and the image's repository copy from the system (the original then runs from this repository and a root-only copy of evalplus 0.2.0), so that agents cannot see EvoEval's code or name; downloads EvoEval's data into root's home. | No. |
+| `harbor_parity/run_original.sh` | Runs `codegen/generate.py --model mini-swe-agent --greedy` in N workers (`--id-range`), reading the problems under the neutral name `problems`, then `python3 -m evoeval.evaluate --dataset EvoEval_difficult --parallel 1`. Refuses an existing output folder and stops if a worker fails. | No. |
+| `harbor_parity/make_parity_data.py` | Writes the problem list of a run (the 96-problem parity set, or given IDs) as an `EVOEVAL_OVERRIDE_PATH` folder, with records copied unchanged. | No. |
+
+Scoring code (`evoeval/`), data and the prompts of the other models are unchanged.
+
+**Agent settings** (same as the Harbor side): `mini-swe-agent==2.4.6` installed with `uv tool install --python 3.12 mini-swe-agent==2.4.6 --with "litellm[mcp]" --with orjson --with fastapi`; model `openai/deepseek-v4.1-flash` through an OpenAI-compatible endpoint (`OPENAI_BASE_URL`, `OPENAI_API_KEY`); command `mini-swe-agent --yolo --model=<model> --task=<prompt> --output=<trajectory> --cost-limit 0 -c mini -c model.model_kwargs.timeout=3600 -c model.model_kwargs.extra_headers.X-Session-ID=<id> -c model.model_kwargs.api_base=<OPENAI_BASE_URL> --exit-immediately` with `MSWEA_CONFIGURED=true` and `MSWEA_COST_TRACKING=ignore_errors`; time limit 1800 s per problem; a new empty folder per problem; during generation the machine reaches only the model endpoint (no other internet).
+
+**Reproduce** (one machine, e.g. a cloud sandbox with 32 CPUs and 48 GB, from EvoEval's evaluation image `evoeval/evoeval@sha256:47479ef7f0cc830659c99cae75cd03ba898773ca4643d54f27995bbd8d25dc7c`, this repository at `/root/orig`, as root):
+
+```bash
+cd /root/orig
+bash harbor_parity/setup_machine.sh
+PYTHONPATH=/root/orig:/root/pylib python3 harbor_parity/make_parity_data.py /root/parity_data   # 96 problems
+# Restrict the machine's network to the model endpoint's host, then:
+export OPENAI_API_KEY=... OPENAI_BASE_URL=... AGENT_USER=agent \
+       MINI_SWE_AGENT_MODEL=openai/deepseek-v4.1-flash AGENT_TIMEOUT_SEC=1800
+for k in 1 2 3 4 5; do
+    EVOEVAL_OVERRIDE_PATH=/root/parity_data bash harbor_parity/run_original.sh /root/runs/run$k EvoEval_difficult 16
+done
+```
+
+Each run prints EvoEval's pass@1 and writes `/root/runs/run$k/problems/mini-swe-agent_temp_0.0/eval_results.json`. (The reported runs 2–5 ran two at a time.)
+
+**Parity results** (EvoEval_difficult, the 96-problem parity set, mini-swe-agent 2.4.6 + deepseek-v4.1-flash, served `deepseek-v4-1-flash-261017`; pass@1 in %, 5 runs per side):
+
+| Side | Runs | Mean ± SEM |
+|---|---|---|
+| This fork (EvoEval's own generation and evaluation) | 71.88, 64.58, 67.71, 64.58, 66.67 | 67.08 ± 1.34 |
+| Harbor adapter `evoeval-autoadapter` | 63.54, 66.67, 65.62, 65.62, 65.62 | 65.41 ± 0.51 |
+
+The run ranges overlap. Run 1 used 16 workers here and 32 trials on Harbor; runs 2–5 used 16 per run on each side, two runs at a time.
+
 ## ⚡ Quick Start
 
 Directly install the package:

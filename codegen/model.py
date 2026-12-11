@@ -851,6 +851,166 @@ class OpenAIChatDecoder(DecoderBase):
         return outputs
 
 
+class MiniSweAgentDecoder(DecoderBase):
+    """mini-swe-agent (a command-line coding agent) added as one more model.
+
+    For each problem it builds the prompt of the API chat models above, adds one line that
+    says where the answer goes, runs the agent as a subprocess in a new empty folder and
+    returns the file that the agent wrote there. The returned text is the complete code
+    (what evoeval.evaluate reads); the raw-reply sanitizer (tool/sanitize.py) is not needed.
+
+    With AGENT_USER set (and run as root), every call runs as a new user of its own, with
+    umask 077, so that agents running at the same time, or later, cannot see each other's
+    files; afterwards its processes are killed and its files removed. The agent program is
+    the one installed in AGENT_USER's home.
+
+    Environment:
+      OPENAI_API_KEY, OPENAI_BASE_URL  model key and OpenAI-compatible endpoint
+      MINI_SWE_AGENT_MODEL             litellm model name (default openai/deepseek-v4.1-flash)
+      AGENT_TIMEOUT_SEC                time limit per problem (default 1800)
+      AGENT_USER                       user whose home holds the mini-swe-agent install
+      AGENT_LOG_DIR                    optional folder that receives the agent's trajectories and output
+    """
+
+    generation_template = (
+        "Please complete the following code snippet.\n```\n{prompt}\n```"
+    )
+    answer_file = "solution.py"
+    answer_line = (
+        "Write the completed code snippet to `solution.py` in the current directory."
+    )
+
+    def __init__(self, name: str, model_name: str, **kwargs) -> None:
+        super().__init__(name, **kwargs)
+        self.model_name = model_name
+        self.timeout = int(os.getenv("AGENT_TIMEOUT_SEC", "1800"))
+        self.run_as = os.getenv("AGENT_USER") or None
+        self.log_dir = os.getenv("AGENT_LOG_DIR") or None
+        self.n_calls = 0
+
+    def build_task(self, prompt: str) -> str:
+        return (
+            self.generation_template.format(prompt=prompt.strip())
+            + "\n\n"
+            + self.answer_line
+            + "\n"
+        )
+
+    @staticmethod
+    def _retry(cmd: List[str], tries: int = 30) -> None:
+        import subprocess
+        import time
+
+        for i in range(tries):
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode == 0:
+                return
+            time.sleep(0.5 + 0.1 * i)
+        raise RuntimeError(f"{cmd[0]} failed: {r.stderr.strip()}")
+
+    def codegen(
+        self, prompt: str, do_sample: bool = True, num_samples: int = 200
+    ) -> List[str]:
+        import shutil
+        import signal
+        import subprocess
+        import tempfile
+        import time
+
+        task = self.build_task(prompt)
+        self.n_calls += 1
+        tag = f"call{self.n_calls}"
+
+        env = dict(os.environ)
+        env.update({"MSWEA_CONFIGURED": "true", "MSWEA_COST_TRACKING": "ignore_errors"})
+        base_url = os.getenv("OPENAI_BASE_URL")
+        if base_url:
+            env["OPENAI_API_BASE"] = base_url
+        for k in ("AGENT_LOG_DIR", "AGENT_USER", "PYTHONPATH", "EVOEVAL_OVERRIDE_PATH"):
+            env.pop(k, None)
+
+        user = None
+        if self.run_as:
+            user = f"{self.run_as[:8]}{os.getpid()}c{self.n_calls}"
+            home = f"/home/{user}"
+            self._retry(["useradd", "-m", "-d", home, "-K", "UMASK=077", "-s", "/bin/bash", user])
+            install_bin = os.path.join(os.path.expanduser(f"~{self.run_as}"), ".local", "bin")
+            env.update({"HOME": home, "USER": user, "LOGNAME": user})
+            env["PATH"] = install_bin + ":" + env.get("PATH", "")
+
+        # A new empty work folder and a private folder for the trajectory (mkdtemp: mode 700).
+        workdir = tempfile.mkdtemp(prefix="agent-")
+        agent_logs = tempfile.mkdtemp(prefix="agent-logs-")
+        trajectory = os.path.join(agent_logs, f"{tag}.trajectory.json")
+        logdir = self.log_dir or agent_logs
+        os.makedirs(logdir, exist_ok=True)
+        output_log = os.path.join(logdir, f"{tag}.txt")
+        if user:
+            shutil.chown(workdir, user=user, group=user)
+            shutil.chown(agent_logs, user=user, group=user)
+
+        cmd = [
+            "mini-swe-agent",
+            "--yolo",
+            f"--model={self.model_name}",
+            f"--task={task}",
+            f"--output={trajectory}",
+            "--cost-limit",
+            "0",
+            "-c",
+            "mini",
+            "-c",
+            "model.model_kwargs.timeout=3600",
+            "-c",
+            f"model.model_kwargs.extra_headers.X-Session-ID={user or tag}__original",
+        ]
+        if base_url:
+            cmd += ["-c", f"model.model_kwargs.api_base={base_url}"]
+        cmd += ["--exit-immediately"]
+        if user:
+            cmd = ["runuser", "-u", user, "--", "/bin/sh", "-c", 'umask 077; exec "$0" "$@"'] + cmd
+
+        start = time.time()
+        with open(output_log, "w") as out:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=workdir,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                proc.wait(timeout=self.timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+                print(f"[mini-swe-agent] {tag}: time limit of {self.timeout}s reached")
+        print(f"[mini-swe-agent] {tag}: exit {proc.returncode} after {time.time() - start:.0f}s")
+        if user:
+            # Stop whatever the agent left running.
+            subprocess.run(["runuser", "-u", user, "--", "kill", "-9", "-1"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        answer = os.path.join(workdir, self.answer_file)
+        code = ""
+        if os.path.isfile(answer) and not os.path.islink(answer):
+            with open(answer, "r", encoding="utf-8", errors="replace") as f:
+                code = f.read()
+        if self.log_dir and os.path.isfile(trajectory) and not os.path.islink(trajectory):
+            shutil.copyfile(trajectory, os.path.join(self.log_dir, os.path.basename(trajectory)))
+        shutil.rmtree(workdir, ignore_errors=True)
+        shutil.rmtree(agent_logs, ignore_errors=True)
+        if user:
+            # Remove every file the agent left anywhere, then the user.
+            for root in ("/", "/dev/shm"):
+                subprocess.run(["find", root, "-xdev", "-user", user, "-delete"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._retry(["userdel", "-r", user])
+        return [code]
+
+
 class StarCoder2(HFTorchDecoder):
     def codegen(
         self, prompt: str, do_sample: bool = True, num_samples: int = 200
@@ -976,6 +1136,14 @@ def make_model(name: str, batch_size: int = 1, temperature: float = 0.8):
             name="GPT4",
             temperature=temperature,
             model_name=name,
+            conversational=True,
+        )
+    elif name == "mini-swe-agent":
+        return MiniSweAgentDecoder(
+            batch_size=batch_size,
+            name="mini-swe-agent",
+            temperature=temperature,
+            model_name=os.getenv("MINI_SWE_AGENT_MODEL", "openai/deepseek-v4.1-flash"),
             conversational=True,
         )
     elif name.startswith("starcoder2"):
